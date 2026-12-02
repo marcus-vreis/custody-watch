@@ -692,6 +692,27 @@ With seeded noise (schema 2) the script reports, per variant, principle, fps and
 
 The naive baseline falls to 0.064-0.155 at `forte`. The `moderado` and `forte` levels were set by judgement, not calibrated against a real detector, and the interval covers only the variation of the seeded noise over this fixed set of scenarios.
 
+#### Second baseline: owner by smallest mean distance
+
+`src/custody_watch/scenario_baseline_mean.py` adds a second reference (`baseline_dist_media` in the JSON). It changes one rule of the naive baseline: the owner is the person with the smallest mean distance to the bag over the 2 s window that ends when the bag stops, instead of the person nearest at that instant. Abandonment, removal and thresholds are the naive baseline's, taken from the same `Config`. It uses only positions and time, no internal state of the system. The 2 s window is the one in Yang et al., arXiv 1810.11348 (section II-C, checked against the paper's PDF); it was not tuned on the scenarios. This is not a reproduction of that method: there is no re-ID or event classifier, and the abandonment thresholds are the project's (3 m, 25 s), not the paper's (3 m, 30 s).
+
+Result: [`validation/cenarios-baseline-dist-media-2026-12-01.json`](validation/cenarios-baseline-dist-media-2026-12-01.json), schema 3, synthetic mode, 11 scenarios, seeds 0-9 (10 seeds per noisy cell, 1 run without noise), commit `5c8b97f`, produced by `.venv\Scripts\python.exe scripts/benchmark_scenarios.py --sem-execucoes --output validation/cenarios-baseline-dist-media-2026-12-01.json --fps 3 10 25 --noise --seeds 0 1 2 3 4 5 6 7 8 9 --noise-levels leve moderado forte` (about 1.5 minutes on CPU). `--sem-execucoes` drops the per-run detail so the file stays under the 1 MB hook limit (about 250 KB); without it the same command writes the full 2.9 MB JSON, and the aggregates are identical (checked). Mean hit rate aggregated over principles, 95% Student-t interval over seeds; the three variants see the same frames:
+
+| fps | noise | naive baseline | mean-distance baseline | system |
+|---|---|---|---|---|
+| any | none | 0.727 | 0.727 | 1.000 |
+| 3 | `leve` | 0.727 [0.727; 0.727] | 0.727 [0.727; 0.727] | 0.991 [0.970; 1.000] |
+| 10 | `leve` | 0.718 [0.698; 0.739] | 0.727 [0.727; 0.727] | 0.955 [0.909; 1.000] |
+| 25 | `leve` | 0.709 [0.658; 0.760] | 0.736 [0.716; 0.757] | 0.973 [0.941; 1.000] |
+| 3 | `moderado` | 0.600 [0.493; 0.707] | 0.709 [0.629; 0.789] | 0.927 [0.900; 0.955] |
+| 10 | `moderado` | 0.682 [0.636; 0.728] | 0.718 [0.681; 0.755] | 0.945 [0.912; 0.979] |
+| 25 | `moderado` | 0.736 [0.699; 0.773] | 0.736 [0.716; 0.757] | 0.873 [0.827; 0.918] |
+| 3 | `forte` | 0.118 [0.031; 0.205] | 0.282 [0.178; 0.386] | 0.609 [0.503; 0.716] |
+| 10 | `forte` | 0.155 [0.044; 0.265] | 0.418 [0.284; 0.553] | 0.573 [0.471; 0.675] |
+| 25 | `forte` | 0.064 [0.020; 0.108] | 0.264 [0.192; 0.335] | 0.573 [0.504; 0.642] |
+
+What the data show: without noise the mean-distance baseline is right in 24 of 33 runs, the same count as the naive one; the system is right in 33 of 33. Under `leve` and `moderado` noise the two baselines are close: their intervals overlap in every cell (the largest mean difference is 0.109, at 3 fps `moderado`). Under `forte` noise the mean-distance baseline has the higher mean at all three fps; its interval is disjoint from the naive one at 10 and 25 fps and overlaps it at 3 fps ([0.178; 0.386] against [0.031; 0.205]). It stays below the system, but at 10 fps its interval [0.284; 0.553] overlaps the system's [0.471; 0.675]. The system columns reproduce the table above. The noise levels are declared, not calibrated, and the intervals cover only the variation of the seeded noise over these 11 fixed scenarios.
+
 ## Stack
 
 Python ≥3.11 · [uv](https://docs.astral.sh/uv/) · YOLO26 behind a swappable `Detector` interface · OpenCV · Pillow
