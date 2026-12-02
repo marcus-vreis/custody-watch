@@ -713,6 +713,41 @@ Result: [`validation/cenarios-baseline-dist-media-2026-12-01.json`](validation/c
 
 What the data show: without noise the mean-distance baseline is right in 24 of 33 runs, the same count as the naive one; the system is right in 33 of 33. Under `leve` and `moderado` noise the two baselines are close: their intervals overlap in every cell (the largest mean difference is 0.109, at 3 fps `moderado`). Under `forte` noise the mean-distance baseline has the higher mean at all three fps; its interval is disjoint from the naive one at 10 and 25 fps and overlaps it at 3 fps ([0.178; 0.386] against [0.031; 0.205]). It stays below the system, but at 10 fps its interval [0.284; 0.553] overlaps the system's [0.471; 0.675]. The system columns reproduce the table above. The noise levels are declared, not calibrated, and the intervals cover only the variation of the seeded noise over these 11 fixed scenarios.
 
+#### Ablation by principle
+
+Each variant switches off exactly one rule, only inside the benchmark (`src/custody_watch/ablation.py`, keyword argument `ablations` of `run_session`; there is no `config/*.json` key and no `serve`/`watch` option, and a test enforces it): `sem_p1` lets prolonged static proximity grant a strong bond (default: weak); `sem_p2` stops using position to resolve bag identity (no re-adoption of a new track over an occluded anchor, no id swap by position), so the track id decides; `sem_p3` makes the system pick a candidate (nearest anchor or person; lowest id at the occlusion timeout) where it would declare `AMBIGUA` and stay silent. With no candidate at all the abstention stays. The variants are scored like the system (all categories) on the same frame streams as the full system and the baselines.
+
+Result: [`validation/cenarios-ablacao-2026-12-02.json`](validation/cenarios-ablacao-2026-12-02.json), schema 4, synthetic mode, 11 scenarios, seeds 0-9 (10 seeds per noisy cell, 1 run without noise), commit `3c48486`, produced by `.venv\Scripts\python.exe scripts/benchmark_scenarios.py --sem-execucoes --output validation/cenarios-ablacao-2026-12-02.json --fps 3 10 25 --noise --seeds 0 1 2 3 4 5 6 7 8 9 --noise-levels leve moderado forte --ablacao` (a few minutes on CPU). The system and baseline cells are identical to the previous result file (216 of 216 per-seed cells compared). Drop = system hit rate minus variant hit rate, per seed, mean with a 95% Student-t interval over the 10 paired differences (aggregates `agregados.ablacao`). Table at 10 fps; 3 and 25 fps are in the file. "P1/P2/P3" is the scenario bucket of the switched-off principle (3, 2 and 2 scenarios; small counts), "total" is all 11 scenarios.
+
+| Variant (off) | Bucket | Noise | System | Variant | Drop, 95% CI (paired) |
+|---|---|---|---|---|---|
+| `sem_p1` | P1 | sem_ruido | 1.000 | 0.333 | +0.667 no CI (1 run) |
+| `sem_p1` | P1 | leve | 0.867 | 0.333 | +0.533 [+0.410, +0.656] |
+| `sem_p1` | P1 | moderado | 0.933 | 0.800 | +0.133 [-0.068, +0.334] |
+| `sem_p1` | P1 | forte | 0.533 | 0.533 | +0.000 [+0.000, +0.000] |
+| `sem_p1` | total | sem_ruido | 1.000 | 0.818 | +0.182 no CI (1 run) |
+| `sem_p1` | total | leve | 0.955 | 0.809 | +0.145 [+0.112, +0.179] |
+| `sem_p1` | total | moderado | 0.945 | 0.909 | +0.036 [-0.018, +0.091] |
+| `sem_p1` | total | forte | 0.573 | 0.573 | +0.000 [+0.000, +0.000] |
+| `sem_p2` | P2 | sem_ruido | 1.000 | 0.500 | +0.500 no CI (1 run) |
+| `sem_p2` | P2 | leve | 1.000 | 0.500 | +0.500 [+0.500, +0.500] |
+| `sem_p2` | P2 | moderado | 1.000 | 0.350 | +0.650 [+0.477, +0.823] |
+| `sem_p2` | P2 | forte | 0.650 | 0.100 | +0.550 [+0.237, +0.863] |
+| `sem_p2` | total | sem_ruido | 1.000 | 0.818 | +0.182 no CI (1 run) |
+| `sem_p2` | total | leve | 0.955 | 0.773 | +0.182 [+0.182, +0.182] |
+| `sem_p2` | total | moderado | 0.945 | 0.764 | +0.182 [+0.138, +0.225] |
+| `sem_p2` | total | forte | 0.573 | 0.436 | +0.136 [+0.066, +0.207] |
+| `sem_p3` | P3 | sem_ruido | 1.000 | 0.500 | +0.500 no CI (1 run) |
+| `sem_p3` | P3 | leve | 1.000 | 0.500 | +0.500 [+0.500, +0.500] |
+| `sem_p3` | P3 | moderado | 0.850 | 0.500 | +0.350 [+0.177, +0.523] |
+| `sem_p3` | P3 | forte | 0.650 | 0.450 | +0.200 [+0.015, +0.385] |
+| `sem_p3` | total | sem_ruido | 1.000 | 0.909 | +0.091 no CI (1 run) |
+| `sem_p3` | total | leve | 0.955 | 0.864 | +0.091 [+0.091, +0.091] |
+| `sem_p3` | total | moderado | 0.945 | 0.873 | +0.073 [+0.032, +0.114] |
+| `sem_p3` | total | forte | 0.573 | 0.464 | +0.109 [+0.049, +0.169] |
+
+What the data show (10 fps unless stated; same file): without noise, switching off any principle changes the verdict of 2 scenarios for `sem_p1` and `sem_p2` and 1 for `sem_p3` (total 0.818, 0.818, 0.909 against 1.000; single run, no interval). Under `leve` noise the intervals of the drop exclude zero for all three variants, in the principle's own bucket and in the total. Under `moderado` noise `sem_p1` does not separate from the full system (drop +0.133 [-0.068; +0.334] in P1, +0.036 [-0.018; +0.091] in total), while `sem_p2` and `sem_p3` still do. Under `forte` noise `sem_p1` has drop exactly 0 in every seed at the three frame rates: with this noise the system and the variant score identically on these scenarios, so the data neither support nor refute P1 there. `sem_p2` at 25 fps `forte` in the P2 bucket has an interval that contains zero ([-0.050; +0.450]); at 3 and 10 fps it does not. The P1/P2/P3 buckets hold 2 or 3 scenarios each, so a per-principle rate moves in steps of a third or a half; the interval covers seed noise over this fixed scenario set, not other scenarios. `sem_p2` also changes `new_track_between_occluded`, a P3-bucket scenario, so principles do not act on disjoint scenarios. The drop was not tested with other noise models, and positions are synthetic: this does not show detector or tracker behaviour.
+
 ## Stack
 
 Python ≥3.11 · [uv](https://docs.astral.sh/uv/) · YOLO26 behind a swappable `Detector` interface · OpenCV · Pillow
