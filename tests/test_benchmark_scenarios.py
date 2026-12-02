@@ -28,7 +28,7 @@ def test_json_traz_proveniencia_alcance_e_resultados(tmp_path):
 
     assert execucao.returncode == 0, execucao.stderr
     doc = json.loads(saida.read_text(encoding="utf-8"))
-    assert doc["schema_version"] == 2
+    assert doc["schema_version"] == 3
     assert doc["modo"] == "sintetico: posições geradas, sem detector"
     assert "não demonstra detector" in doc["alcance"]
     assert len(doc["commit"]["sha"]) == 40
@@ -39,7 +39,7 @@ def test_json_traz_proveniencia_alcance_e_resultados(tmp_path):
     assert doc["fps"] == [3.0]
     assert doc["seeds"] == []
     assert doc["ruido"] is None
-    assert doc["execucoes"] == {"cenarios": 2, "por_sistema": 2, "total": 4}
+    assert doc["execucoes"] == {"cenarios": 2, "por_sistema": 2, "total": 6}
     assert [c["name"] for c in doc["cenarios"]] == [
         "stranger_takes",
         "owner_pulls_neighbour_closer",
@@ -48,6 +48,13 @@ def test_json_traz_proveniencia_alcance_e_resultados(tmp_path):
     assert furto["premissas_validas"] is True
     assert furto["execucoes"][0]["sistema"]["veredito"] == "correto"
     assert set(doc["agregados"]["limpo"]) == {"P3", "base", "total"}
+    # as duas baselines pontuam o mesmo fluxo, só com as categorias que emitem
+    execucao_limpa = furto["execucoes"][0]
+    assert {"sistema", "baseline", "baseline_dist_media"} <= set(execucao_limpa)
+    assert doc["pontuacao"]["baseline_dist_media"] == doc["pontuacao"]["baseline"]
+    assert set(doc["pontuacao"]["baselines"]) == {"baseline", "baseline_dist_media"}
+    assert "baseline_dist_media" in doc["agregados"]["limpo"]["total"]
+    assert doc["fontes_sha256"]["src/custody_watch/scenario_baseline_mean.py"]
     assert "MODO: sintetico" in execucao.stdout
     assert "não demonstra detector" in execucao.stdout
 
@@ -132,13 +139,14 @@ def test_agregado_por_seed_registra_metodo_e_celulas(tmp_path):
     assert "t de Student" in doc["intervalo_confianca"]["metodo"]
     assert doc["intervalo_confianca"]["limites"]
     # 2 cenários × 2 fps × (1 sem ruído + 2 níveis × 2 seeds)
-    assert doc["execucoes"] == {"cenarios": 2, "por_sistema": 20, "total": 40}
+    assert doc["execucoes"] == {"cenarios": 2, "por_sistema": 20, "total": 60}
 
     linhas = doc["agregados"]["por_seed"]
-    # 2 variantes × 3 princípios (base, P3, total) × 2 fps × 3 condições
-    assert len(linhas) == 36
+    # 3 variantes × 3 princípios (base, P3, total) × 2 fps × 3 condições
+    assert len(linhas) == 54
     chaves = {(r["variante"], r["principio"], r["fps"], r["ruido"]) for r in linhas}
-    assert len(chaves) == 36
+    assert len(chaves) == 54
+    assert {r["variante"] for r in linhas} == {"sistema", "baseline", "baseline_dist_media"}
     for r in linhas:
         if r["ruido"] == "sem_ruido":
             assert r["seeds"] == [None]
@@ -179,3 +187,19 @@ def test_cenario_desconhecido_e_recusado(tmp_path):
 
     assert execucao.returncode != 0
     assert not saida.exists()
+
+
+def test_sem_execucoes_omite_o_detalhe_e_mantem_agregados(tmp_path):
+    completo, resumo = tmp_path / "c.json", tmp_path / "r.json"
+
+    assert roda("--output", str(completo), *RUIDO_SEEDS).returncode == 0
+    assert roda("--output", str(resumo), *RUIDO_SEEDS, "--sem-execucoes").returncode == 0
+
+    a = json.loads(completo.read_text(encoding="utf-8"))
+    b = json.loads(resumo.read_text(encoding="utf-8"))
+    assert a["execucoes_individuais"] is True
+    assert b["execucoes_individuais"] is False
+    assert all("execucoes" in c for c in a["cenarios"])
+    assert not any("execucoes" in c for c in b["cenarios"])
+    assert a["agregados"] == b["agregados"]
+    assert b["execucoes"] == a["execucoes"]

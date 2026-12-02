@@ -58,6 +58,8 @@ def _nearest_within(
 class NaiveBaseline:
     """Uma passagem da baseline sobre uma sequência de quadros."""
 
+    source = SOURCE
+
     def __init__(self, config: Config) -> None:
         self._rest_s = config.custody.rest_confirm_s
         self._moved_m = config.registry.moved_threshold_m
@@ -102,8 +104,14 @@ class NaiveBaseline:
         # Onde ela está agora, e não onde a janela começou: o começo da janela
         # pode ser o último passo de quem a trazia, até meio metro antes.
         state.anchor = bag.position
-        owner = _nearest_within(people, state.anchor, self._owner_radius_m)
-        state.owner = None if owner is None else owner.track_id
+        state.owner = self._choose_owner(t, bag, people)
+
+    def _choose_owner(
+        self, t: float, bag: Observation, people: Sequence[Observation]
+    ) -> int | None:
+        """Regra de dono da baseline ingênua: o mais próximo agora, dentro do raio."""
+        owner = _nearest_within(people, bag.position, self._owner_radius_m)
+        return None if owner is None else owner.track_id
 
     def _moved(
         self, t: float, bag: Observation, state: _NaiveBag, people: Sequence[Observation]
@@ -117,7 +125,7 @@ class NaiveBaseline:
             return
         state.resolved = True
         self._emissions.append(
-            Emission(Category.ACCUSATION, t, carrier.track_id, bag.track_id, SOURCE)
+            Emission(Category.ACCUSATION, t, carrier.track_id, bag.track_id, self.source)
         )
 
     def _attendance(
@@ -136,7 +144,9 @@ class NaiveBaseline:
             return
         if not state.unattended_reported and t - state.away_since >= self._unattended_s:
             state.unattended_reported = True
-            self._emissions.append(Emission(Category.UNATTENDED, t, None, bag.track_id, SOURCE))
+            self._emissions.append(
+                Emission(Category.UNATTENDED, t, None, bag.track_id, self.source)
+            )
 
 
 def run_baseline(
