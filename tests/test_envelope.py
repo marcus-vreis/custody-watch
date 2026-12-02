@@ -166,3 +166,22 @@ def test_cli_sem_dataset_falha_sem_gravar(tmp_path):
     execucao = roda("--output", str(saida), "--data", str(tmp_path / "nao_existe"))
     assert execucao.returncode == 1
     assert not saida.exists()
+
+
+def test_resultado_versionado_tem_proveniencia_e_e_citado():
+    """O resultado citado em EVALUATION_HISTORY está no repositório e é auditável."""
+    raiz = Path(__file__).resolve().parents[1]
+    arquivo = raiz / "validation" / "envelope-ruido-2026-12-01.json"
+    dados = json.loads(arquivo.read_text(encoding="utf-8"))
+
+    assert dados["seeds"] == [1, 2, 3, 4, 5, 6, 7, 8]
+    assert dados["n_runs_por_ponto"] == len(dados["seeds"])
+    assert len(dados["commit"]["sha"]) == 40
+    assert dados["commit"]["sujo"] is False
+    for varredura in dados["resultados"]["varreduras"]:
+        for ponto in varredura["pontos"]:
+            assert ponto["n_runs"] == len(dados["seeds"])
+            assert [p["seed"] for p in ponto["por_seed"]] == dados["seeds"]
+
+    historico = (raiz / "EVALUATION_HISTORY.md").read_text(encoding="utf-8")
+    assert "validation/envelope-ruido-2026-12-01.json" in historico
