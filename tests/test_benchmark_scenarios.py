@@ -57,6 +57,9 @@ def test_json_traz_proveniencia_alcance_e_resultados(tmp_path):
     assert set(doc["pontuacao"]["baselines"]) == {"baseline", "baseline_dist_media"}
     assert "baseline_dist_media" in doc["agregados"]["limpo"]["total"]
     assert doc["fontes_sha256"]["src/custody_watch/scenario_baseline_mean.py"]
+    # Repositório público: nada do caminho local do interpretador.
+    assert doc["comando"][0] == "python"
+    assert sys.executable not in saida.read_text(encoding="utf-8")
     assert "MODO: sintetico" in execucao.stdout
     assert "não demonstra detector" in execucao.stdout
 

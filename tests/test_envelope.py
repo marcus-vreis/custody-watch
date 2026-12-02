@@ -129,6 +129,9 @@ def test_proveniencia_traz_commit_seeds_runs_e_alcance(tmp_path):
     assert "Não demonstra detector" in doc["alcance"]
     assert "associação calculada" in doc["alcance"]
     assert doc["comando"][-3:] == ["--seeds", "4", "9"]
+    # Repositório público: nada do caminho local do interpretador.
+    assert doc["comando"][0] == "python"
+    assert sys.executable not in json.dumps(doc)
     # Dataset ausente vira hash nulo, não um hash inventado.
     assert all(h is None for clipe in doc["dataset"]["sha256"].values() for h in clipe.values())
 
