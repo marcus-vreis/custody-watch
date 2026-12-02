@@ -38,6 +38,7 @@ does not write them (README, "Incremental journal and retention").
 |---|---|---|
 | Event journal (`.jsonl` parts) | Only with `--journal-dir` | Event records: numeric track and bag IDs, timestamps, evidence numbers, operator-pointing marks. No frames, appearance descriptors, camera URLs or personal paths. Clocks are local, not UTC. |
 | Terminal bag archive (SQLite) | Only with `--archive-terminal-bags`, which requires `--journal-dir` | Snapshots of bags in a terminal state, plus track aliases; one new file per segment. |
+| Purge marker and log (`retention.json`, `retention-log.jsonl`) | Only when the optional purge runs | Where each session resumes after removed parts; counts, ranges, bytes and session IDs per run. No event content, track, bag or segment IDs. |
 | Annotated GIF clips | When `review.py` / `build_report.py` run | Written under a `clipes/` folder. They are cut from the video, so they contain whatever the footage shows. |
 | Review page (HTML) | When the report scripts run | Embeds the selected clips as base64. Size budget defaults to 15,000,000 bytes. |
 
@@ -47,12 +48,59 @@ recording is disabled.
 
 ## Retention
 
-The software deletes nothing. Journal sessions are never overwritten or
-pruned, the terminal archive only grows, and no disk purge policy exists:
-retention is unlimited until the operator applies one. Rotation only splits the
-journal into parts (`--journal-part-records`, default 10000 records); it is not
-a retention limit. Source footage, clips and reports are yours to protect and
-delete.
+By default the software deletes nothing. The live command never purges: journal
+sessions are never overwritten or pruned and terminal archives only grow.
+Rotation only splits the journal into parts (`--journal-part-records`, default
+10000 records); it is not a retention limit. Source footage, clips and reports
+are yours to protect and delete; nothing below touches them.
+
+An optional purge runs as a separate command, and only with a policy the
+deployer chooses. There is no default period; picking one is the deployer's
+decision:
+
+```powershell
+.venv\Scripts\python.exe -m custody_watch purge outputs/journal --max-age-days 30 --max-bytes 5000000000 --dry-run
+```
+
+What it does (`src/custody_watch/journal_retention.py`, tested in
+`tests/test_journal_retention.py` with an injected clock):
+
+- Without `--max-age-days` and `--max-bytes` it refuses and removes nothing; the
+  library call with an empty policy reads and writes nothing.
+- Age is file modification time against the system clock. Size counts journal
+  parts and `terminal-*.sqlite` files (with SQLite side files) under the
+  journal directory, not `retention.json` or the purge log. Over the size
+  limit, the oldest eligible files go first until the total fits.
+- Journal parts leave only as a contiguous prefix of a session, and only if
+  closed: the highest-numbered part of every session is always kept, because
+  the writer may still hold it open. A part that closes while a purge runs is
+  not removed by that run.
+- A `terminal-SEGMENT.sqlite` file leaves whole, only when its segment is not
+  open at the end of that session's journal. The archive of a segment still in
+  progress, with its tombstones and track aliases, is never touched, even when
+  the journal parts that recorded those bags were removed. Rows inside an
+  archive are never deleted, and in-memory track aliases are not expired.
+- Before deleting, it writes `retention.json` in the session (where the journal
+  resumes) and validates the remaining parts with it. The journal reader honours
+  that marker. If a run is interrupted, the next run removes the parts the
+  marker already declared and nothing else.
+- Each run appends to `retention-log.jsonl` (or `--log`) a `planned` line before
+  deleting and a `completed` line after: counts, part and sequence ranges,
+  modification-time ranges and bytes, per session ID. It does not write event
+  content, track, bag, person or segment IDs.
+- If the system clock is behind the newest file, age is ignored for that run
+  (`clock_behind` in the log). A clock set forward is not detected and makes
+  files look older.
+
+What it does not do: it does not erase the bytes on the storage medium
+(deletion is a filesystem unlink), touch backups or copies, read webhook export
+cursors (export before the purge removes a part, or a cursor pointing at a
+removed part stops advancing), purge a session whose journal fails validation,
+remove the last part of a session that crashed without closing, or change what
+the live process holds in memory. The resident objects reported by the live
+command (`journal.bag_retention`) and the disk totals in the purge log are
+separate measurements. Purging is one process at a time; running two at once is
+not supported.
 
 ## Network exposure
 

@@ -376,6 +376,7 @@ not acquire those inputs or infer missing provenance.
 | `events.py` | Events as serialisable intervals, JSONL |
 | `event_journal.py` | Incremental journal, exclusive rotation, segment lifecycle and write acknowledgements |
 | `journal_reader.py` | Streaming validation and explicit recovery of an interrupted journal tail |
+| `journal_retention.py` | Optional purge of closed journal parts and closed-segment terminal archives (`custody-watch purge`) |
 | `orchestrator.py` | Wires it together; consumes frames, emits a queue — in batch or one frame at a time |
 | `aovivo.py` | The live loop: file on its own clock, camera always on its newest frame |
 | `source_health.py` | Bounded source health, local capture age and displayed-image age, independent of custody |
@@ -511,7 +512,7 @@ is not a bounded-memory API.
 The harness reports resident objects in `counts` and disk rows separately in
 `archived_terminal`. It opens/closes SQLite connections per operation, requesting
 a 256 KiB page-cache target; this is not a bound on total process/OS memory or disk use.
-Disk history grows, and no disk purge policy is implied. Remaining histories,
+Disk history grows unless the optional purge below is run. Remaining histories,
 groups, aliases of active bags and ambiguous custody can still exceed diagnostic
 budgets: the option does not make the whole #30 soak pass or define a production SLA.
 
@@ -549,9 +550,20 @@ and the legacy `EventLog` default still retain full history. To persist events:
 Each run creates a fresh opaque session directory with exclusive numbered
 parts (`000000.jsonl`, etc.). Existing sessions are never overwritten or
 automatically deleted. Rotation counts all records, including lifecycle
-records; it continues the same association segment and sequence. Disk retention
-is unlimited until an operator applies a separate policy; this command prunes
-no footage, events or checkpoints.
+records; it continues the same association segment and sequence. This command
+prunes no footage, events or checkpoints; disk retention is unlimited unless the
+separate purge runs with an explicit policy:
+
+```powershell
+.venv\Scripts\python.exe -m custody_watch purge outputs/journal --max-age-days 30 --dry-run
+```
+
+It removes only closed parts, as a contiguous prefix of each session (the
+highest-numbered part always stays), and whole `terminal-SEGMENT.sqlite` files
+of segments that are no longer open. It writes `retention.json` in the session
+before deleting, and `iter_journal` resumes from it; each run appends counts and
+ranges, without event content, to `retention-log.jsonl`. Without a policy it
+refuses. Guarantees and limits are in [PRIVACY.md](PRIVACY.md#retention).
 
 The version 1 envelope has `session_id`, `segment_id`, contiguous `sequence`,
 `kind` and `payload`. Segment start, interruption and end are explicit. Event
