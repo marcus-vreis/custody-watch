@@ -59,7 +59,8 @@ class Party:
     def owns(self, track_id: int) -> bool:
         """Regra P1: posse só flui por vínculo forte.
 
-        Vínculo fraco (apenas sentou perto) mantém o flag, só atenua o peso.
+        Vínculo fraco (apenas sentou perto) não isenta do flag nem o reduz:
+        sai como para qualquer estranho.
         Sem esta assimetria, um ladrão que senta ao lado da vítima por três
         minutos vira dono legítimo da bagagem.
         """

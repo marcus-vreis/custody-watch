@@ -8,7 +8,7 @@ custody-watch is research software that ranks luggage custody changes in airport
 >
 > **On a generated theft, it found the thief.** A 40-second gate-area theft made with Veo: the thief is the only top-severity item in the queue, with the right bag and the right owner group. See [The first footage that is not a dataset](EVALUATION_HISTORY.md#the-first-footage-that-is-not-a-dataset).
 >
-> **On real staged thefts, it missed all four.** MEVA has four annotated bag thefts on real cameras, and the detector never saw any of the four bags at rest — so no custody ever existed to lose. False accusations on the same footage went to zero. See [Real footage](EVALUATION_HISTORY.md#real-footage-meva-and-ucf-crime).
+> **On real staged thefts, it missed all four.** MEVA has four annotated bag thefts on real cameras, and the detector never saw any of the four bags at rest — so no custody ever existed to lose. False accusations on the same footage went to zero. These MEVA figures have no versioned result file and cannot be reproduced from a clone. See [Real footage](EVALUATION_HISTORY.md#real-footage-meva-and-ucf-crime).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/camera-wall-dark.jpg">
@@ -203,7 +203,7 @@ Pointing requests include that segment ID and are refused after a segment change
 or while the image is historical. The server continues serving the final state
 after retries fail; Ctrl+C closes it.
 
-**The operator can point at what the detector cannot see.** On the live screen, *Apontar bagagem* turns a click into an anchor at that spot, and *Apontar dono* attaches an owner to it; both are recorded in the event log as `origem: operador`, so a human assertion is never confused with a detection. This exists because of a measurement, not a hunch: across the four MEVA thefts, in the 90 s each bag sits still before it is taken, the detector produces **zero** bag boxes over it — and neither a bigger model (`yolo26x`) nor a 4× zoomed crop changes that zero, even at a confidence of 0.05. A pointed anchor is watched by the same rules as any other: it goes unattended when its owner walks away, and a stranger who touches it is ranked. It buys nothing it cannot see, though — with no bag detections there is no removal to observe, so theft of an invisible bag stays out of reach.
+**The operator can point at what the detector cannot see.** On the live screen, *Apontar bagagem* turns a click into an anchor at that spot, and *Apontar dono* attaches an owner to it; both are recorded in the event log as `origem: operador`, so a human assertion is never confused with a detection. This exists because of a measurement, not a hunch: across the four MEVA thefts (no versioned result file; not reproducible from a clone), in the 90 s each bag sits still before it is taken, the detector produces **zero** bag boxes over it — and neither a bigger model (`yolo26x`) nor a 4× zoomed crop changes that zero, even at a confidence of 0.05. A pointed anchor is watched by the same rules as any other: it goes unattended when its owner walks away, and a stranger who touches it is ranked. It buys nothing it cannot see, though — with no bag detections there is no removal to observe, so theft of an invisible bag stays out of reach.
 
 Fetch the dataset (~192 MB) and measure:
 
@@ -659,7 +659,7 @@ The full record of perception measurements, the generated-footage run, the real-
 
 - **Perception limits the system.** On CAVIAR at 384×288 the detector found 1 of 1,686 annotated suitcases; at 720p on the generated gate clip the same weights track the suitcase.
 - **Generated gate theft:** the thief is the only top-severity item in the queue. One generated clip is one sample, not evidence about real thefts.
-- **Real staged thefts (MEVA):** 4 of 4 missed, because the detector never saw the bag at rest. False top-severity accusations on the same footage went from five to zero.
+- **Real staged thefts (MEVA):** 4 of 4 missed, because the detector never saw the bag at rest. False top-severity accusations on the same footage went from five to zero. No result file is versioned, so this cannot be reproduced from a clone (see [EVALUATION_HISTORY.md](EVALUATION_HISTORY.md#real-footage-meva-and-ucf-crime)).
 - **P_miss for theft has no measured value**, because no dataset available to the project contains a measurable positive of that class.
 
 Oracle replays (boxes and IDs from annotation) do not validate a detector, computed association or custody; see [PUBLIC_DATASET_VALIDATION.md](PUBLIC_DATASET_VALIDATION.md) for the multi-camera public-dataset limits.
@@ -678,7 +678,17 @@ The output JSON goes to `outputs/`, which is gitignored, so no result file is li
 .venv\Scripts\python.exe scripts/benchmark_scenarios.py --output outputs/scenario-benchmark.json
 ```
 
-`--fps` (default 3, 10 and 25), `--scenarios` (a subset by name), `--noise` and `--seeds` are optional; the counts above come from the default invocation without `--noise`.
+`--fps` (default 3, 10 and 25), `--scenarios` (a subset by name), `--noise`, `--seeds` and `--noise-levels` are optional; the counts above come from the default invocation without `--noise`.
+
+With seeded noise (schema 2) the script reports, per variant, principle, fps and noise level, the mean hit rate over seeds and a 95% Student-t interval over seeds (clipped to [0, 1]; no interval with one seed). One run, `outputs/custody-scenarios-seeds-ic-2026-11-25.json` (not versioned, `outputs/` is gitignored): synthetic mode, 11 scenarios, seeds 0-9, commit `9dd9c70`, 1 run per seed, with `--fps 3 10 25 --noise --seeds 0 1 2 3 4 5 6 7 8 9 --noise-levels leve moderado forte`. Mean hit rate of the system, aggregated over principles (interval over 10 seeds):
+
+| fps | none | `leve` | `moderado` | `forte` |
+|---|---|---|---|---|
+| 3 | 1.000 | 0.991 [0.970; 1.000] | 0.927 [0.900; 0.955] | 0.609 [0.503; 0.716] |
+| 10 | 1.000 | 0.955 [0.909; 1.000] | 0.945 [0.912; 0.979] | 0.573 [0.471; 0.675] |
+| 25 | 1.000 | 0.973 [0.941; 1.000] | 0.873 [0.827; 0.918] | 0.573 [0.504; 0.642] |
+
+The naive baseline falls to 0.064-0.155 at `forte`. The `moderado` and `forte` levels were set by judgement, not calibrated against a real detector, and the interval covers only the variation of the seeded noise over this fixed set of scenarios.
 
 ## Stack
 

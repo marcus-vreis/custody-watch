@@ -263,7 +263,8 @@ class PartyManager:
         """Regra P1: `track_id` tem vínculo forte com `party_id`.
 
         Não use `party_of(track) == party_id` para perguntar "é dono": isso
-        também vale para vínculo fraco, que só atenua o flag e nunca o apaga.
+        também vale para vínculo fraco, que não concede posse (o flag sai como para qualquer
+        estranho).
         """
         party = self._parties.get(party_id) if party_id is not None else None
         return party is not None and party.owns(track_id)
@@ -318,7 +319,7 @@ class PartyManager:
         t: float = 0.0,
         events: EventLog | None = None,
     ) -> bool:
-        """Proximidade estática. NÃO transfere posse — apenas atenua o flag.
+        """Proximidade estática. NÃO transfere posse; vínculo fraco não isenta do flag.
 
         Recusa quem já tem grupo: sentar perto de estranhos não pode tirar
         ninguém da própria família.
