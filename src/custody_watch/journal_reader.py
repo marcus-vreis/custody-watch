@@ -174,7 +174,7 @@ def read_retention_marker(directory: Path | str) -> PurgedPrefix | None:
         if type(data["schema_version"]) is not int or data["schema_version"] != 1:
             raise ValueError("schema_version do marcador deve ser 1")
         return PurgedPrefix(data["first_part"], data["first_sequence"], data["open_segment"])
-    except (ValueError, UnicodeError, RecursionError) as error:
+    except (ValueError, RecursionError) as error:  # UnicodeError é ValueError
         raise JournalFormatError(f"{RETENTION_MARKER}: {error}") from error
 
 

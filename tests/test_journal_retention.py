@@ -92,7 +92,8 @@ def test_sem_politica_nada_e_lido_nem_escrito(tmp_path):
 
     assert RetentionPolicy().enabled is False
     assert report["enabled"] is False
-    assert report["parts_removed"] == 0 and report["archives_removed"] == 0
+    assert report["parts_removed"] == 0
+    assert report["archives_removed"] == 0
     assert arvore(tmp_path) == antes
     assert not (tmp_path / RETENTION_LOG).exists()
 

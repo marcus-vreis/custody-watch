@@ -84,7 +84,7 @@ What it does (`src/custody_watch/journal_retention.py`, tested in
   resumes) and validates the remaining parts with it. The journal reader honours
   that marker. If a run is interrupted, the next run removes the parts the
   marker already declared and nothing else.
-- Each run appends to `retention-log.jsonl` (or `--log`) a `planned` line before
+- Each run appends to `retention-log.jsonl` in the journal directory a `planned` line before
   deleting and a `completed` line after: counts, part and sequence ranges,
   modification-time ranges and bytes, per session ID. It does not write event
   content, track, bag, person or segment IDs.

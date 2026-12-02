@@ -47,7 +47,7 @@ from .journal_reader import (
 
 RETENTION_LOG = "retention-log.jsonl"
 _SESSION = re.compile(r"[A-Za-z0-9_-]{1,64}")
-_PART = re.compile(r"([0-9]{6})\.jsonl")
+_PART = re.compile(r"(\d{6})\.jsonl", re.ASCII)
 _ARCHIVE = re.compile(r"terminal-([A-Za-z0-9_-]{1,64})\.sqlite")
 _SIDECARS = ("-journal", "-wal", "-shm")
 _ENDS = frozenset({"segment_end", "segment_interrupted"})
@@ -142,12 +142,9 @@ def _end_state(directory: Path, prefix: PurgedPrefix | None) -> str | None:
     return active
 
 
-def _scan(directory: Path) -> tuple[_Session, int, int, float | None] | None:
-    """(sessão, bytes em disco, arquivos ignorados por auxiliar, mtime mais novo)."""
-    # Arquivos terminais são listados ANTES de ler o journal: o de um segmento
-    # iniciado depois dessa leitura não pode estar nesta lista.
-    archives: list[tuple[str, _File, list[int]]] = []
-    names = sorted(entry.name for entry in directory.iterdir())
+def _list_archives(directory: Path, names: list[str]) -> list[tuple[str, _File, list[int]]]:
+    """(segmento, arquivo, tamanhos dos auxiliares do SQLite) de cada arquivo terminal."""
+    archives = []
     for name in names:
         match = _ARCHIVE.fullmatch(name)
         if match is None:
@@ -162,6 +159,10 @@ def _scan(directory: Path) -> tuple[_Session, int, int, float | None] | None:
         ]
         archive = _File(directory / name, info.st_size, info.st_mtime, info.st_mtime_ns)
         archives.append((match.group(1), archive, sidecars))
+    return archives
+
+
+def _list_parts(directory: Path, names: list[str]) -> list[_File]:
     parts = []
     for name in names:
         if not name.lower().endswith(".jsonl"):
@@ -170,6 +171,16 @@ def _scan(directory: Path) -> tuple[_Session, int, int, float | None] | None:
         if match is None:
             raise _SessionError("invalid_journal")
         parts.append(_stat(directory / name, int(match.group(1))))
+    return parts
+
+
+def _scan(directory: Path) -> tuple[_Session, int, int, float | None] | None:
+    """(sessão, bytes em disco, arquivos ignorados por auxiliar, mtime mais novo)."""
+    names = sorted(entry.name for entry in directory.iterdir())
+    # Arquivos terminais são listados ANTES de ler o journal: o de um segmento
+    # iniciado depois dessa leitura não pode estar nesta lista.
+    archives = _list_archives(directory, names)
+    parts = _list_parts(directory, names)
     if not parts:
         return None
     try:
@@ -180,21 +191,16 @@ def _scan(directory: Path) -> tuple[_Session, int, int, float | None] | None:
     first = 0 if prefix is None else prefix.first_part
     leftovers = [part for part in parts if part.index < first]
     live = [part for part in parts if part.index >= first]
-    eligible, skipped, disk = [], 0, sum(part.size for part in parts)
-    for segment, archive, sidecars in archives:
-        disk += archive.size + sum(sidecars)
-        if segment == open_segment:
-            continue
-        if sidecars:
-            skipped += 1
-            continue
-        eligible.append(archive)
+    disk = sum(part.size for part in parts)
+    disk += sum(archive.size + sum(sidecars) for _, archive, sidecars in archives)
+    closed = [(archive, sidecars) for seg, archive, sidecars in archives if seg != open_segment]
+    eligible = [archive for archive, sidecars in closed if not sidecars]
     newest = max(
         [part.mtime for part in parts] + [archive.mtime for _, archive, _ in archives],
         default=None,
     )
     session = _Session(directory.name, directory, prefix, leftovers, live[:-1], live[-1], eligible)
-    return session, disk, skipped, newest
+    return session, disk, len(closed) - len(eligible), newest
 
 
 def _first_record(path: Path) -> tuple[int, str, str] | None:
@@ -205,7 +211,7 @@ def _first_record(path: Path) -> tuple[int, str, str] | None:
             return None
         record = json.loads(line.decode("utf-8"))
         return int(record["sequence"]), str(record["kind"]), str(record["segment_id"])
-    except (OSError, ValueError, KeyError, TypeError, UnicodeError):
+    except (OSError, ValueError, KeyError, TypeError):
         return None
 
 
@@ -231,21 +237,10 @@ def _boundary(session: _Session) -> PurgedPrefix | None:
     return None
 
 
-def plan_purge(
-    root: Path | str,
-    policy: RetentionPolicy,
-    *,
-    clock: Callable[[], float] = time.time,
-) -> PurgePlan:
-    """Decide o que sai sem apagar nada; `apply_purge` executa o plano."""
-    root = Path(root)
-    if not policy.enabled:
-        return PurgePlan(root, policy, None)
-    if not root.is_dir():
-        raise FileNotFoundError(f"{root}: diretório do journal não encontrado")
-    plan = PurgePlan(root, policy, clock())
-    newest: float | None = None
-    for entry in sorted(root.iterdir(), key=lambda path: path.name):
+def _scan_sessions(plan: PurgePlan) -> float | None:
+    """Preenche sessões, bytes e erros do plano; devolve o mtime mais novo."""
+    newest = None
+    for entry in sorted(plan.root.iterdir(), key=lambda path: path.name):
         if _SESSION.fullmatch(entry.name) is None or entry.is_symlink() or not entry.is_dir():
             continue
         try:
@@ -264,60 +259,97 @@ def plan_purge(
         plan.archives_skipped += skipped
         if session_newest is not None:
             newest = session_newest if newest is None else max(newest, session_newest)
-    now = plan.clock_s
-    plan.clock_behind = newest is not None and newest > now
+    return newest
+
+
+def _select_by_age(plan: PurgePlan, chosen: set[Path]) -> int:
+    """Marca o que expirou; devolve os bytes marcados."""
+    freed = 0
+    now, max_age = plan.clock_s, plan.policy.max_age_s
+    for session in plan.sessions:
+        closed = session.closed
+        while session.remove_count < len(closed) and (
+            now - closed[session.remove_count].mtime >= max_age
+        ):
+            freed += closed[session.remove_count].size
+            session.remove_count += 1
+        for archive in session.archives:
+            if now - archive.mtime >= max_age:
+                chosen.add(archive.path)
+                freed += archive.size
+    return freed
+
+
+def _select_by_size(plan: PurgePlan, chosen: set[Path], total: int) -> int:
+    """Marca o mais antigo elegível até caber; devolve o total que sobra."""
+    pending = sorted(
+        (a for s in plan.sessions for a in s.archives if a.path not in chosen),
+        key=lambda archive: (archive.mtime, str(archive.path)),
+    )
+    while total > plan.policy.max_bytes:
+        heads = [
+            (s.closed[s.remove_count].mtime, 0, s.session_id, s)
+            for s in plan.sessions
+            if s.remove_count < len(s.closed)
+        ]
+        if pending:
+            heads.append((pending[0].mtime, 1, "", None))
+        if not heads:
+            break
+        session = min(heads, key=lambda head: head[:3])[3]
+        if session is None:
+            archive = pending.pop(0)
+            chosen.add(archive.path)
+            total -= archive.size
+        else:
+            total -= session.closed[session.remove_count].size
+            session.remove_count += 1
+    return total
+
+
+def _settle_boundaries(plan: PurgePlan) -> int:
+    """Fixa o prefixo de cada sessão; devolve os bytes que deixaram de sair."""
+    restored = 0
+    for session in plan.sessions:
+        before = session.remove_count
+        if not before:
+            continue
+        session.new_prefix = _boundary(session)
+        if session.new_prefix is None:
+            if session.remove_count:
+                plan.errors.append(
+                    {"session_id": session.session_id, "code": "verification_failed"}
+                )
+            session.remove_count = 0
+        restored += sum(part.size for part in session.closed[session.remove_count : before])
+    return restored
+
+
+def plan_purge(
+    root: Path | str,
+    policy: RetentionPolicy,
+    *,
+    clock: Callable[[], float] = time.time,
+) -> PurgePlan:
+    """Decide o que sai sem apagar nada; `apply_purge` executa o plano."""
+    root = Path(root)
+    if not policy.enabled:
+        return PurgePlan(root, policy, None)
+    if not root.is_dir():
+        raise FileNotFoundError(f"{root}: diretório do journal não encontrado")
+    plan = PurgePlan(root, policy, clock())
+    newest = _scan_sessions(plan)
+    plan.clock_behind = newest is not None and newest > plan.clock_s
     total = plan.disk_bytes_before - sum(
         part.size for session in plan.sessions for part in session.leftovers
     )
     chosen: set[Path] = set()
     if policy.max_age_s is not None and not plan.clock_behind:
-        for session in plan.sessions:
-            while (
-                session.remove_count < len(session.closed)
-                and now - session.closed[session.remove_count].mtime >= policy.max_age_s
-            ):
-                total -= session.closed[session.remove_count].size
-                session.remove_count += 1
-            for archive in session.archives:
-                if now - archive.mtime >= policy.max_age_s:
-                    chosen.add(archive.path)
-                    total -= archive.size
+        total -= _select_by_age(plan, chosen)
     if policy.max_bytes is not None:
-        pending = sorted(
-            (a for s in plan.sessions for a in s.archives if a.path not in chosen),
-            key=lambda archive: (archive.mtime, str(archive.path)),
-        )
-        while total > policy.max_bytes:
-            heads = [
-                (s.closed[s.remove_count].mtime, 0, s.session_id, s)
-                for s in plan.sessions
-                if s.remove_count < len(s.closed)
-            ]
-            if pending:
-                heads.append((pending[0].mtime, 1, "", None))
-            if not heads:
-                break
-            _, _, _, session = min(heads, key=lambda head: head[:3])
-            if session is None:
-                archive = pending.pop(0)
-                chosen.add(archive.path)
-                total -= archive.size
-            else:
-                total -= session.closed[session.remove_count].size
-                session.remove_count += 1
-    for session in plan.sessions:
-        before = session.remove_count
-        if before:
-            session.new_prefix = _boundary(session)
-            if session.new_prefix is None and session.remove_count:
-                plan.errors.append(
-                    {"session_id": session.session_id, "code": "verification_failed"}
-                )
-            if session.new_prefix is None:
-                session.remove_count = 0
-            kept = session.closed[session.remove_count : before]
-            total += sum(part.size for part in kept)
-        plan.archives.extend(a for a in session.archives if a.path in chosen)
+        total = _select_by_size(plan, chosen, total)
+    total += _settle_boundaries(plan)
+    plan.archives = [a for s in plan.sessions for a in s.archives if a.path in chosen]
     plan.disk_bytes_after = total
     plan.limit_unmet = policy.max_bytes is not None and total > policy.max_bytes
     return plan
@@ -415,6 +447,68 @@ def _disabled_report(plan: PurgePlan, dry_run: bool) -> dict:
     return _report(plan, "planned", "", [], [], []) | {"enabled": False, "dry_run": dry_run}
 
 
+def _remove_session(
+    session: _Session, remove: Callable[[Path], None], errors: list[dict]
+) -> dict | None:
+    """Confere, grava o marcador e só então remove o prefixo, em ordem."""
+    targets = session.leftovers + session.closed[: session.remove_count]
+    if not targets:
+        return None
+
+    def fail(code: str) -> None:
+        errors.append({"session_id": session.session_id, "code": code})
+
+    try:
+        current = read_retention_marker(session.directory)
+    except (JournalFormatError, OSError):
+        fail("changed")
+        return None
+    if current != session.old_prefix or not all(map(_unchanged, targets)):
+        fail("changed")
+        return None
+    declared = False
+    if session.new_prefix is not None:
+        try:
+            _write_marker(session.directory, session.new_prefix)
+        except OSError:
+            fail("marker_failed")
+            return None
+        declared = True
+    removed: list[_File] = []
+    for part in sorted(targets, key=lambda item: item.index):
+        try:
+            remove(part.path)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            fail("remove_failed")
+            break
+        removed.append(part)
+    return _session_entry(session, removed, declared)
+
+
+def _remove_archives(
+    plan: PurgePlan, remove: Callable[[Path], None], errors: list[dict]
+) -> list[_File]:
+    removed = []
+    for archive in plan.archives:
+        session_id = archive.path.parent.name
+        sidecar = any(
+            os.path.lexists(archive.path.parent / f"{archive.path.name}{suffix}")
+            for suffix in _SIDECARS
+        )
+        if sidecar or not _unchanged(archive):
+            errors.append({"session_id": session_id, "code": "changed"})
+            continue
+        try:
+            remove(archive.path)
+        except OSError:
+            errors.append({"session_id": session_id, "code": "archive_remove_failed"})
+            continue
+        removed.append(archive)
+    return removed
+
+
 def apply_purge(
     plan: PurgePlan,
     *,
@@ -430,52 +524,10 @@ def apply_purge(
     errors = list(plan.errors)
     entries = []
     for session in plan.sessions:
-        targets = session.leftovers + session.closed[: session.remove_count]
-        if not targets:
-            continue
-        removed: list[_File] = []
-        declared = False
-        try:
-            current = read_retention_marker(session.directory)
-        except (JournalFormatError, OSError):
-            current = None
-            errors.append({"session_id": session.session_id, "code": "changed"})
-            continue
-        if current != session.old_prefix or not all(map(_unchanged, targets)):
-            errors.append({"session_id": session.session_id, "code": "changed"})
-            continue
-        if session.new_prefix is not None:
-            try:
-                _write_marker(session.directory, session.new_prefix)
-            except OSError:
-                errors.append({"session_id": session.session_id, "code": "marker_failed"})
-                continue
-            declared = True
-        for part in sorted(targets, key=lambda item: item.index):
-            try:
-                remove(part.path)
-            except FileNotFoundError:
-                continue
-            except OSError:
-                errors.append({"session_id": session.session_id, "code": "remove_failed"})
-                break
-            removed.append(part)
-        entries.append(_session_entry(session, removed, declared))
-    archives = []
-    for archive in plan.archives:
-        sidecar = any(
-            os.path.lexists(archive.path.parent / f"{archive.path.name}{suffix}")
-            for suffix in _SIDECARS
-        )
-        if sidecar or not _unchanged(archive):
-            errors.append({"session_id": archive.path.parent.name, "code": "changed"})
-            continue
-        try:
-            remove(archive.path)
-        except OSError:
-            errors.append({"session_id": archive.path.parent.name, "code": "archive_remove_failed"})
-            continue
-        archives.append(archive)
+        entry = _remove_session(session, remove, errors)
+        if entry is not None:
+            entries.append(entry)
+    archives = _remove_archives(plan, remove, errors)
     report = _report(plan, "completed", run_id, entries, archives, errors)
     _append_log(log, report)
     return report | {"enabled": True, "dry_run": False}
@@ -511,7 +563,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--max-bytes", type=int, help="remove o mais antigo até o total caber neste limite"
     )
-    parser.add_argument("--log", type=Path, help=f"padrão: <journal_dir>/{RETENTION_LOG}")
     parser.add_argument("--dry-run", action="store_true", help="só mostra o plano")
     args = parser.parse_args(argv)
     if args.max_age_days is None and args.max_bytes is None:
@@ -524,7 +575,7 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as error:
         parser.error(str(error))
     try:
-        report = purge_journal(args.journal_dir, policy, log_path=args.log, dry_run=args.dry_run)
+        report = purge_journal(args.journal_dir, policy, dry_run=args.dry_run)
     except FileNotFoundError as error:
         print(f"custody-watch purge: {error}", file=sys.stderr)
         return 2
