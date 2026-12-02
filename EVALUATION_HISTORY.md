@@ -43,24 +43,22 @@ The 0.1% is a property of a 2004 dataset at 384×288, not of the detector. Which
 
 The column that decides is **retained**: how many of the true events of a clean run survive. Under noise the system does not cry wolf, it **goes mute**, and a false-alarm rate of zero produced by silence reads exactly like success.
 
-> **Reproducibility.** No result file for this noise sweep is versioned in the repository (no recorded seed or output; tracked in #134), so these numbers cannot be reproduced from a clone.
+> **Reproducibility.** Source: [`validation/envelope-ruido-2026-12-01.json`](validation/envelope-ruido-2026-12-01.json), produced by `scripts/envelope.py --seeds 1 2 3 4 5 6 7 8 --data <CAVIAR baixado> --output validation/envelope-ruido-2026-12-01.json` at commit `b9850cf` (clean tree). Mode: annotated CAVIAR (ground-truth boxes) with declared synthetic noise, 4 clips, seeds 1-8, 8 runs per point, 12-frame drop bursts, one axis swept with the other clean. It says nothing about a detector, tracker or computed association. The figures from before #134 (person 80%: 0.8 ownerships, 17% retained; bag 40%: 75%) had no recorded seed, commit or output; the sweep was not run at the original commit and the new figures do not reproduce them, so the old figures are **not reproduced** and are replaced below. The same sweep at commit `7201d3b` (`outputs/envelope-ruido-2026-11-25.json`, not versioned) gives identical per-point results.
 
 | person detections lost | ownerships (of 4) | events retained | |
 |---|---|---|---|
-| 0% – 40% | 4.0 | **100%** | operates |
-| 80% | 0.8 | 17% | mute |
+| 0% – 40% | 3.9 – 4.0 | 96 – 100% | operates |
+| 80% | 2.6 | 58% | operates |
 
 | bag detections lost | ownerships | events retained | |
 |---|---|---|---|
-| 0% – 20% | 4.0 | 92 – 100% | operates |
-| 40% | 4.0 | 75% | operates |
-| 80% | 1.8 | 25% | mute |
+| 0% – 20% | 4.0 | 100% | operates |
+| 40% | 4.0 | 96% | operates |
+| 80% | 2.2 | 33% | mute |
 
-Position error is survivable to 8 px on either axis: 96% retained for people, 79% for bags.
+Position error is survivable to 8 px on either axis: 96% retained for people, 79% for bags. False alarms per minute are 0 at every point.
 
-**Both halves of perception now break in the same place** — around 40% of detections lost, or 8 px of position error. That symmetry is new. The version of this system that this README described before broke at **5% of person detections lost**, losing 40% of ownership with it, because ownership hung on the single frame in which a bag was first seen.
-
-The bag axis was more robust then and is slightly less so now: a bag has to be *seen* settling before it becomes an anchor, so a dropped frame costs a sample. Going from 96% to 75% retained at 40% bag loss is what buys not being mute at 4 px of bag position error — and position error is the one the measurement says is likely, because the bag error has never been measured at all. One paired detection in 1,686 is not a sample.
+**The two axes do not break in the same place.** In this sweep, losing 80% of person detections keeps 58% of the true events (above the 50% line the script uses for "mute"), while losing 80% of bag detections keeps 33%. Where each axis crosses the line between 40% and 80% was not measured; no intermediate point exists. An earlier version of this text said both halves break around 40% of detections lost; the data above does not support that. What the data does show about the older version of this system is unchanged in kind but also unverified here: it was reported to break at **5% of person detections lost**, losing 40% of ownership with it, because ownership hung on the single frame in which a bag was first seen (see [Defects no dataset could expose](#defects-no-dataset-could-expose)).
 
 That is not the same as "the logic half is fine" — it had four serious defects that no dataset could have shown, and a fifth that only a full-length scene could. See [Defects no dataset could expose](#defects-no-dataset-could-expose).
 

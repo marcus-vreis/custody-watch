@@ -1,0 +1,2262 @@
+{
+  "schema_version": 1,
+  "modo": "CAVIAR anotado + ruído sintético declarado",
+  "alcance": "posições sintéticas: as caixas vêm do gabarito do CAVIAR e o ruído é injetado por custody_watch.noise; mede a degradação da LÓGICA de custódia sob ruído declarado. Não demonstra detector, rastreador nem associação calculada, e não substitui a gravação encenada",
+  "gerado_utc": "2026-12-02T00:15:42.564571+00:00",
+  "comando": [
+    "C:\\Users\\marcus\\Documents\\custody-watch\\.venv\\Scripts\\python.exe",
+    "scripts\\envelope.py",
+    "--seeds",
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8",
+    "--data",
+    "C:/Users/marcus/Documents/custody-watch/data/caviar-baixado-2026-11-25",
+    "--output",
+    "validation/envelope-ruido-2026-12-01.json"
+  ],
+  "commit": {
+    "sha": "b9850cf7ed84fe29555ee0f6d70382fac1ebdf62",
+    "sujo": false
+  },
+  "codigo_sha256": "6e2aff051187b6bc0de147f9a911129c1639f5da37b7bd6ea6d08502fd1c2298",
+  "ambiente": {
+    "python": "3.13.16",
+    "numpy": "2.5.2",
+    "opencv-python": "5.0.0.93"
+  },
+  "dataset": {
+    "clipes": [
+      "LeftBag",
+      "LeftBag_AtChair",
+      "LeftBag_PickedUp",
+      "LeftBox"
+    ],
+    "sha256": {
+      "LeftBag": {
+        "lb1gt.xml": "9599de02b41369065f1c718ec9c934bf1d58b65dc969b88e36c08ca54ab52bb7",
+        "LeftBag_jpg.tar.gz": "2178b7fe1a43941dca739adae506086b86881ed996e924f220dc1186ca631a84"
+      },
+      "LeftBag_AtChair": {
+        "lb2gt.xml": "22c0d05acb6c3149168cca83d00beab1714e20199c81c94d243ed638a1c69022",
+        "LeftBag_AtChair_jpg.tar.gz": "638cb17473beea8a3fa7f9c241ab3056e9ba0484b2c3bbe0942d8506d1bd444c"
+      },
+      "LeftBag_PickedUp": {
+        "lbpugt.xml": "46a99722f82b7537fcd318aa15f79acaaefac922443af272655cd034c07d30b4",
+        "LeftBag_PickedUp_jpg.tar.gz": "edf6c1207379081f64c83c830ea6e30c41b4cc045a6a0dcb97fcd9703603cc47"
+      },
+      "LeftBox": {
+        "lbgt.xml": "a3adae399e5587f8d8b8cc6586f8c1ecb5baa2ed5c12e4e230dff7da36033ed3",
+        "LeftBox_jpg.tar.gz": "c3f97d1aa8d4849d84bf17c3ae831b495f1d0092cd706586be566a375e0fb301"
+      }
+    }
+  },
+  "config_sha256": "72036248fba2be96523301e084a832bc721a9ba5e4fbac0649cbb1fdca916d86",
+  "unattended_time_s": 10.0,
+  "operator_hourly_budget": 25,
+  "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+  ],
+  "n_runs_por_ponto": 8,
+  "semente_por_clipe": "seed * 100 + indice do clipe (ordem de SCENARIOS)",
+  "ruido": {
+    "modelo_limpo": {
+      "drop_rate": 0.0,
+      "drop_burst_frames": 1,
+      "position_sigma_px": 0.0,
+      "id_switch_rate": 0.0
+    },
+    "drop_burst_frames": 12,
+    "nota": "cada eixo varrido com o outro limpo; id_switch_rate fixo em 0",
+    "limiar_mudo_retidos": 0.5
+  },
+  "resultados": {
+    "execucao_limpa": {
+      "falsos": 0,
+      "posses": 4,
+      "abandonos": 3,
+      "minutos": 3.1786666666666665
+    },
+    "orcamento_falsos_por_min": 0.4166666666666667,
+    "varreduras": [
+      {
+        "id": "pessoa_falha",
+        "titulo": "PESSOA — falha de deteccao",
+        "eixo": "person",
+        "campo": "drop_rate",
+        "pontos": [
+          {
+            "valor": 0.0,
+            "pessoa": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 12,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "bagagem": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 1,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "n_runs": 8,
+            "falsos_por_min_media": 0.0,
+            "falsos_por_min_desvio_pop": 0.0,
+            "posses_media": 4,
+            "retidos_media": 1.0,
+            "retidos_min": 1.0,
+            "retidos_max": 1.0,
+            "veredito": "opera",
+            "por_seed": [
+              {
+                "seed": 1,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 2,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 3,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 4,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 5,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 6,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 7,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 8,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              }
+            ]
+          },
+          {
+            "valor": 0.05,
+            "pessoa": {
+              "drop_rate": 0.05,
+              "drop_burst_frames": 12,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "bagagem": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 1,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "n_runs": 8,
+            "falsos_por_min_media": 0.0,
+            "falsos_por_min_desvio_pop": 0.0,
+            "posses_media": 4,
+            "retidos_media": 1.0,
+            "retidos_min": 1.0,
+            "retidos_max": 1.0,
+            "veredito": "opera",
+            "por_seed": [
+              {
+                "seed": 1,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 2,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 3,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 4,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 5,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 6,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 7,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 8,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              }
+            ]
+          },
+          {
+            "valor": 0.1,
+            "pessoa": {
+              "drop_rate": 0.1,
+              "drop_burst_frames": 12,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "bagagem": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 1,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "n_runs": 8,
+            "falsos_por_min_media": 0.0,
+            "falsos_por_min_desvio_pop": 0.0,
+            "posses_media": 4,
+            "retidos_media": 1.0,
+            "retidos_min": 1.0,
+            "retidos_max": 1.0,
+            "veredito": "opera",
+            "por_seed": [
+              {
+                "seed": 1,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 2,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 3,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 4,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 5,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 6,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 7,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 8,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              }
+            ]
+          },
+          {
+            "valor": 0.2,
+            "pessoa": {
+              "drop_rate": 0.2,
+              "drop_burst_frames": 12,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "bagagem": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 1,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "n_runs": 8,
+            "falsos_por_min_media": 0.0,
+            "falsos_por_min_desvio_pop": 0.0,
+            "posses_media": 3.875,
+            "retidos_media": 0.9583333333333334,
+            "retidos_min": 0.6666666666666666,
+            "retidos_max": 1.0,
+            "veredito": "opera",
+            "por_seed": [
+              {
+                "seed": 1,
+                "falsos": 0,
+                "posses": 3,
+                "abandonos": 2,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 0.6666666666666666
+              },
+              {
+                "seed": 2,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 3,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 4,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 5,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 6,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 7,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 8,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              }
+            ]
+          },
+          {
+            "valor": 0.4,
+            "pessoa": {
+              "drop_rate": 0.4,
+              "drop_burst_frames": 12,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "bagagem": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 1,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "n_runs": 8,
+            "falsos_por_min_media": 0.0,
+            "falsos_por_min_desvio_pop": 0.0,
+            "posses_media": 4,
+            "retidos_media": 1.0,
+            "retidos_min": 1.0,
+            "retidos_max": 1.0,
+            "veredito": "opera",
+            "por_seed": [
+              {
+                "seed": 1,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 2,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 3,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 4,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 5,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 6,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 7,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 8,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              }
+            ]
+          },
+          {
+            "valor": 0.8,
+            "pessoa": {
+              "drop_rate": 0.8,
+              "drop_burst_frames": 12,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "bagagem": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 1,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "n_runs": 8,
+            "falsos_por_min_media": 0.0,
+            "falsos_por_min_desvio_pop": 0.0,
+            "posses_media": 2.625,
+            "retidos_media": 0.5833333333333333,
+            "retidos_min": 0.3333333333333333,
+            "retidos_max": 1.0,
+            "veredito": "opera",
+            "por_seed": [
+              {
+                "seed": 1,
+                "falsos": 0,
+                "posses": 2,
+                "abandonos": 1,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 0.3333333333333333
+              },
+              {
+                "seed": 2,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 3,
+                "falsos": 0,
+                "posses": 3,
+                "abandonos": 2,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 0.6666666666666666
+              },
+              {
+                "seed": 4,
+                "falsos": 0,
+                "posses": 1,
+                "abandonos": 1,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 0.3333333333333333
+              },
+              {
+                "seed": 5,
+                "falsos": 0,
+                "posses": 3,
+                "abandonos": 2,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 0.6666666666666666
+              },
+              {
+                "seed": 6,
+                "falsos": 0,
+                "posses": 2,
+                "abandonos": 1,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 0.3333333333333333
+              },
+              {
+                "seed": 7,
+                "falsos": 0,
+                "posses": 3,
+                "abandonos": 2,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 0.6666666666666666
+              },
+              {
+                "seed": 8,
+                "falsos": 0,
+                "posses": 3,
+                "abandonos": 2,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 0.6666666666666666
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "pessoa_posicao",
+        "titulo": "PESSOA — erro de posicao",
+        "eixo": "person",
+        "campo": "position_sigma_px",
+        "pontos": [
+          {
+            "valor": 0.0,
+            "pessoa": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 12,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "bagagem": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 1,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "n_runs": 8,
+            "falsos_por_min_media": 0.0,
+            "falsos_por_min_desvio_pop": 0.0,
+            "posses_media": 4,
+            "retidos_media": 1.0,
+            "retidos_min": 1.0,
+            "retidos_max": 1.0,
+            "veredito": "opera",
+            "por_seed": [
+              {
+                "seed": 1,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 2,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 3,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 4,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 5,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 6,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 7,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 8,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              }
+            ]
+          },
+          {
+            "valor": 1.0,
+            "pessoa": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 12,
+              "position_sigma_px": 1.0,
+              "id_switch_rate": 0.0
+            },
+            "bagagem": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 1,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "n_runs": 8,
+            "falsos_por_min_media": 0.0,
+            "falsos_por_min_desvio_pop": 0.0,
+            "posses_media": 4,
+            "retidos_media": 1.0,
+            "retidos_min": 1.0,
+            "retidos_max": 1.0,
+            "veredito": "opera",
+            "por_seed": [
+              {
+                "seed": 1,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 2,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 3,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 4,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 5,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 6,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 7,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 8,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              }
+            ]
+          },
+          {
+            "valor": 2.0,
+            "pessoa": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 12,
+              "position_sigma_px": 2.0,
+              "id_switch_rate": 0.0
+            },
+            "bagagem": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 1,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "n_runs": 8,
+            "falsos_por_min_media": 0.0,
+            "falsos_por_min_desvio_pop": 0.0,
+            "posses_media": 4,
+            "retidos_media": 1.0,
+            "retidos_min": 1.0,
+            "retidos_max": 1.0,
+            "veredito": "opera",
+            "por_seed": [
+              {
+                "seed": 1,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 2,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 3,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 4,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 5,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 6,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 7,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 8,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              }
+            ]
+          },
+          {
+            "valor": 4.0,
+            "pessoa": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 12,
+              "position_sigma_px": 4.0,
+              "id_switch_rate": 0.0
+            },
+            "bagagem": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 1,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "n_runs": 8,
+            "falsos_por_min_media": 0.0,
+            "falsos_por_min_desvio_pop": 0.0,
+            "posses_media": 4,
+            "retidos_media": 1.0,
+            "retidos_min": 1.0,
+            "retidos_max": 1.0,
+            "veredito": "opera",
+            "por_seed": [
+              {
+                "seed": 1,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 2,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 3,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 4,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 5,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 6,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 7,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 8,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              }
+            ]
+          },
+          {
+            "valor": 8.0,
+            "pessoa": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 12,
+              "position_sigma_px": 8.0,
+              "id_switch_rate": 0.0
+            },
+            "bagagem": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 1,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "n_runs": 8,
+            "falsos_por_min_media": 0.0,
+            "falsos_por_min_desvio_pop": 0.0,
+            "posses_media": 4,
+            "retidos_media": 0.9583333333333334,
+            "retidos_min": 0.6666666666666666,
+            "retidos_max": 1.0,
+            "veredito": "opera",
+            "por_seed": [
+              {
+                "seed": 1,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 2,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 3,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 4,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 5,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 6,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 7,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 8,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 2,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 0.6666666666666666
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "bagagem_falha",
+        "titulo": "BAGAGEM — falha de deteccao",
+        "eixo": "bag",
+        "campo": "drop_rate",
+        "pontos": [
+          {
+            "valor": 0.0,
+            "pessoa": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 1,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "bagagem": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 12,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "n_runs": 8,
+            "falsos_por_min_media": 0.0,
+            "falsos_por_min_desvio_pop": 0.0,
+            "posses_media": 4,
+            "retidos_media": 1.0,
+            "retidos_min": 1.0,
+            "retidos_max": 1.0,
+            "veredito": "opera",
+            "por_seed": [
+              {
+                "seed": 1,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 2,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 3,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 4,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 5,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 6,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 7,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 8,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              }
+            ]
+          },
+          {
+            "valor": 0.05,
+            "pessoa": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 1,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "bagagem": {
+              "drop_rate": 0.05,
+              "drop_burst_frames": 12,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "n_runs": 8,
+            "falsos_por_min_media": 0.0,
+            "falsos_por_min_desvio_pop": 0.0,
+            "posses_media": 4,
+            "retidos_media": 1.0,
+            "retidos_min": 1.0,
+            "retidos_max": 1.0,
+            "veredito": "opera",
+            "por_seed": [
+              {
+                "seed": 1,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 2,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 3,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 4,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 5,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 6,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 7,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 8,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              }
+            ]
+          },
+          {
+            "valor": 0.1,
+            "pessoa": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 1,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "bagagem": {
+              "drop_rate": 0.1,
+              "drop_burst_frames": 12,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "n_runs": 8,
+            "falsos_por_min_media": 0.0,
+            "falsos_por_min_desvio_pop": 0.0,
+            "posses_media": 4,
+            "retidos_media": 1.0,
+            "retidos_min": 1.0,
+            "retidos_max": 1.0,
+            "veredito": "opera",
+            "por_seed": [
+              {
+                "seed": 1,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 2,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 3,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 4,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 5,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 6,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 7,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 8,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              }
+            ]
+          },
+          {
+            "valor": 0.2,
+            "pessoa": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 1,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "bagagem": {
+              "drop_rate": 0.2,
+              "drop_burst_frames": 12,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "n_runs": 8,
+            "falsos_por_min_media": 0.0,
+            "falsos_por_min_desvio_pop": 0.0,
+            "posses_media": 4,
+            "retidos_media": 1.0,
+            "retidos_min": 1.0,
+            "retidos_max": 1.0,
+            "veredito": "opera",
+            "por_seed": [
+              {
+                "seed": 1,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 2,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 3,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 4,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 5,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 6,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 7,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 8,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              }
+            ]
+          },
+          {
+            "valor": 0.4,
+            "pessoa": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 1,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "bagagem": {
+              "drop_rate": 0.4,
+              "drop_burst_frames": 12,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "n_runs": 8,
+            "falsos_por_min_media": 0.0,
+            "falsos_por_min_desvio_pop": 0.0,
+            "posses_media": 4,
+            "retidos_media": 0.9583333333333334,
+            "retidos_min": 0.6666666666666666,
+            "retidos_max": 1.0,
+            "veredito": "opera",
+            "por_seed": [
+              {
+                "seed": 1,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 2,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 2,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 0.6666666666666666
+              },
+              {
+                "seed": 3,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 4,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 5,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 6,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 7,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 8,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              }
+            ]
+          },
+          {
+            "valor": 0.8,
+            "pessoa": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 1,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "bagagem": {
+              "drop_rate": 0.8,
+              "drop_burst_frames": 12,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "n_runs": 8,
+            "falsos_por_min_media": 0.0,
+            "falsos_por_min_desvio_pop": 0.0,
+            "posses_media": 2.25,
+            "retidos_media": 0.3333333333333333,
+            "retidos_min": 0.0,
+            "retidos_max": 0.6666666666666666,
+            "veredito": "MUDO: perde metade dos eventos",
+            "por_seed": [
+              {
+                "seed": 1,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 2,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 0.6666666666666666
+              },
+              {
+                "seed": 2,
+                "falsos": 0,
+                "posses": 2,
+                "abandonos": 1,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 0.3333333333333333
+              },
+              {
+                "seed": 3,
+                "falsos": 0,
+                "posses": 3,
+                "abandonos": 0,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 0.0
+              },
+              {
+                "seed": 4,
+                "falsos": 0,
+                "posses": 2,
+                "abandonos": 1,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 0.3333333333333333
+              },
+              {
+                "seed": 5,
+                "falsos": 0,
+                "posses": 3,
+                "abandonos": 1,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 0.3333333333333333
+              },
+              {
+                "seed": 6,
+                "falsos": 0,
+                "posses": 2,
+                "abandonos": 2,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 0.6666666666666666
+              },
+              {
+                "seed": 7,
+                "falsos": 0,
+                "posses": 1,
+                "abandonos": 0,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 0.0
+              },
+              {
+                "seed": 8,
+                "falsos": 0,
+                "posses": 1,
+                "abandonos": 1,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 0.3333333333333333
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "bagagem_posicao",
+        "titulo": "BAGAGEM — erro de posicao",
+        "eixo": "bag",
+        "campo": "position_sigma_px",
+        "pontos": [
+          {
+            "valor": 0.0,
+            "pessoa": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 1,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "bagagem": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 12,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "n_runs": 8,
+            "falsos_por_min_media": 0.0,
+            "falsos_por_min_desvio_pop": 0.0,
+            "posses_media": 4,
+            "retidos_media": 1.0,
+            "retidos_min": 1.0,
+            "retidos_max": 1.0,
+            "veredito": "opera",
+            "por_seed": [
+              {
+                "seed": 1,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 2,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 3,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 4,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 5,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 6,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 7,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 8,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              }
+            ]
+          },
+          {
+            "valor": 1.0,
+            "pessoa": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 1,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "bagagem": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 12,
+              "position_sigma_px": 1.0,
+              "id_switch_rate": 0.0
+            },
+            "n_runs": 8,
+            "falsos_por_min_media": 0.0,
+            "falsos_por_min_desvio_pop": 0.0,
+            "posses_media": 4,
+            "retidos_media": 1.0,
+            "retidos_min": 1.0,
+            "retidos_max": 1.0,
+            "veredito": "opera",
+            "por_seed": [
+              {
+                "seed": 1,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 2,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 3,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 4,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 5,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 6,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 7,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 8,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              }
+            ]
+          },
+          {
+            "valor": 2.0,
+            "pessoa": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 1,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "bagagem": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 12,
+              "position_sigma_px": 2.0,
+              "id_switch_rate": 0.0
+            },
+            "n_runs": 8,
+            "falsos_por_min_media": 0.0,
+            "falsos_por_min_desvio_pop": 0.0,
+            "posses_media": 4,
+            "retidos_media": 1.0,
+            "retidos_min": 1.0,
+            "retidos_max": 1.0,
+            "veredito": "opera",
+            "por_seed": [
+              {
+                "seed": 1,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 2,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 3,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 4,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 5,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 6,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 7,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 8,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              }
+            ]
+          },
+          {
+            "valor": 4.0,
+            "pessoa": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 1,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "bagagem": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 12,
+              "position_sigma_px": 4.0,
+              "id_switch_rate": 0.0
+            },
+            "n_runs": 8,
+            "falsos_por_min_media": 0.0,
+            "falsos_por_min_desvio_pop": 0.0,
+            "posses_media": 4,
+            "retidos_media": 1.0,
+            "retidos_min": 1.0,
+            "retidos_max": 1.0,
+            "veredito": "opera",
+            "por_seed": [
+              {
+                "seed": 1,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 2,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 3,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 4,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 5,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 6,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 7,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 8,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              }
+            ]
+          },
+          {
+            "valor": 8.0,
+            "pessoa": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 1,
+              "position_sigma_px": 0.0,
+              "id_switch_rate": 0.0
+            },
+            "bagagem": {
+              "drop_rate": 0.0,
+              "drop_burst_frames": 12,
+              "position_sigma_px": 8.0,
+              "id_switch_rate": 0.0
+            },
+            "n_runs": 8,
+            "falsos_por_min_media": 0.0,
+            "falsos_por_min_desvio_pop": 0.0,
+            "posses_media": 4,
+            "retidos_media": 0.7916666666666666,
+            "retidos_min": 0.3333333333333333,
+            "retidos_max": 1.0,
+            "veredito": "opera",
+            "por_seed": [
+              {
+                "seed": 1,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 2,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 0.6666666666666666
+              },
+              {
+                "seed": 2,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 3,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 4,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 2,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 0.6666666666666666
+              },
+              {
+                "seed": 5,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 2,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 0.6666666666666666
+              },
+              {
+                "seed": 6,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 1,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 0.3333333333333333
+              },
+              {
+                "seed": 7,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              },
+              {
+                "seed": 8,
+                "falsos": 0,
+                "posses": 4,
+                "abandonos": 3,
+                "minutos": 3.1786666666666665,
+                "falsos_por_min": 0.0,
+                "retidos": 1.0
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

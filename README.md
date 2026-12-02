@@ -237,6 +237,8 @@ Sweep how good perception has to be, one noise axis at a time:
 uv run python scripts/envelope.py
 ```
 
+`--seeds` sets the seeds explicitly and `--output` writes a JSON with commit, seeds, runs and noise parameters (it refuses to overwrite). The recorded run is [`validation/envelope-ruido-2026-12-01.json`](validation/envelope-ruido-2026-12-01.json): annotated CAVIAR with synthetic noise, seeds 1-8; it does not validate a detector.
+
 Build the operator's review page, with annotated clips:
 
 ```bash
