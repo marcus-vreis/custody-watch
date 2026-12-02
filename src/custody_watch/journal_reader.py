@@ -7,6 +7,7 @@ import math
 import re
 import warnings
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,10 @@ _KINDS = {*_REASONS, "event"}
 _EVENT_KINDS = {kind.value for kind in EventKind}
 _SLUG = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _PART_NAME = re.compile(r"[0-9]{6}\.jsonl")
+_MAX_PART = 999999
+RETENTION_MARKER = "retention.json"
+_MARKER_FIELDS = {"schema_version", "first_part", "first_sequence", "open_segment"}
+_MARKER_MAX_BYTES = 4096
 
 
 class JournalFormatError(ValueError):
@@ -118,6 +123,61 @@ def validate_record(record: dict) -> None:
     _validate_envelope(record)
 
 
+@dataclass(frozen=True)
+class PurgedPrefix:
+    """Onde o journal recomeça depois de um expurgo de partes fechadas.
+
+    `open_segment` é o segmento iniciado no trecho removido e ainda aberto
+    na primeira parte restante; None quando ela começa em `segment_start`.
+    """
+
+    first_part: int
+    first_sequence: int
+    open_segment: str | None
+
+    def __post_init__(self) -> None:
+        if type(self.first_part) is not int or not 1 <= self.first_part <= _MAX_PART:
+            raise ValueError("first_part fora do intervalo")
+        # Toda parte fechada tem ao menos um registro.
+        if type(self.first_sequence) is not int or self.first_sequence < self.first_part:
+            raise ValueError("first_sequence incompatível com first_part")
+        if self.open_segment is not None and (
+            not isinstance(self.open_segment, str) or _SLUG.fullmatch(self.open_segment) is None
+        ):
+            raise ValueError("open_segment: slug inválido")
+
+    def to_dict(self) -> dict:
+        return {
+            "schema_version": 1,
+            "first_part": self.first_part,
+            "first_sequence": self.first_sequence,
+            "open_segment": self.open_segment,
+        }
+
+
+def read_retention_marker(directory: Path | str) -> PurgedPrefix | None:
+    """Lê `retention.json`; ausente significa journal íntegro desde a parte 0."""
+    path = Path(directory) / RETENTION_MARKER
+    try:
+        with path.open("rb") as handle:
+            raw = handle.read(_MARKER_MAX_BYTES + 1)
+    except FileNotFoundError:
+        return None
+    try:
+        if len(raw) > _MARKER_MAX_BYTES:
+            raise ValueError("marcador grande demais")
+        data = json.loads(
+            raw.decode("utf-8"), object_pairs_hook=_unique_object, parse_constant=_reject_constant
+        )
+        if not isinstance(data, dict) or data.keys() != _MARKER_FIELDS:
+            raise ValueError("campos do marcador incompatíveis")
+        if type(data["schema_version"]) is not int or data["schema_version"] != 1:
+            raise ValueError("schema_version do marcador deve ser 1")
+        return PurgedPrefix(data["first_part"], data["first_sequence"], data["open_segment"])
+    except (ValueError, RecursionError) as error:  # UnicodeError é ValueError
+        raise JournalFormatError(f"{RETENTION_MARKER}: {error}") from error
+
+
 def iter_journal(
     directory: Path | str,
     *,
@@ -130,15 +190,31 @@ def iter_journal(
     final sem LF da última parte pode ser ignorado; um segmento aberto no
     EOF mantém o prefixo válido e produz diagnóstico, quando solicitado.
     Sem coletor de diagnósticos, a recuperação de fragmento emite UserWarning.
+    Com `retention.json` (expurgo), começa na parte e sequência que ele indica;
+    partes abaixo dele aguardam remoção e são ignoradas.
     """
     directory = Path(directory)
+    yield from _iter_records(
+        directory, read_retention_marker(directory), diagnostics, recover_truncated_tail
+    )
+
+
+def _iter_records(
+    directory: Path,
+    prefix: PurgedPrefix | None,
+    diagnostics: list[str] | None,
+    recover_truncated_tail: bool,
+) -> Iterator[dict]:
     parts = sorted(path for path in directory.iterdir() if path.suffix.lower() == ".jsonl")
     for part in parts:
         if _PART_NAME.fullmatch(part.name) is None:
             raise JournalFormatError(f"{part.name}: nome de parte inválido")
+    first_part = 0 if prefix is None else prefix.first_part
+    leftover = [part for part in parts if int(part.name[:6]) < first_part]
+    parts = parts[len(leftover) :]
     if not parts:
         raise JournalFormatError(f"{directory}: nenhuma parte do journal encontrada")
-    for index, part in enumerate(parts):
+    for index, part in enumerate(parts, first_part):
         expected_name = f"{index:06d}.jsonl"
         if part.name != expected_name:
             raise JournalFormatError(f"{part.name}: parte ausente: {expected_name}")
@@ -147,6 +223,17 @@ def iter_journal(
     active_segment: str | None = None
     used_segments: set[str] = set()
     expected_sequence = 0
+    if prefix is not None:
+        expected_sequence = prefix.first_sequence
+        active_segment = prefix.open_segment
+        used_segments = {active_segment} if active_segment is not None else set()
+        if diagnostics is not None:
+            diagnostics.append(
+                f"prefixo expurgado: partes 0-{first_part - 1}, "
+                f"sequências 0-{prefix.first_sequence - 1}"
+            )
+            if leftover:
+                diagnostics.append(f"{len(leftover)} parte(s) expurgada(s) aguardando remoção")
     location = parts[0].name
     for part_index, part in enumerate(parts):
         with part.open("rb") as handle:

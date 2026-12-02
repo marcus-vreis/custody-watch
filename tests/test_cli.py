@@ -16,6 +16,7 @@ SUBCOMANDOS = {
     "lab": "serve_multicamera.py",
     "evaluate": "evaluate_recorded.py",
     "webhook": "export_webhook.py",
+    "purge": "purge_journal.py",
 }
 
 
