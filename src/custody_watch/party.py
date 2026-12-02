@@ -318,6 +318,8 @@ class PartyManager:
         track_id: int,
         t: float = 0.0,
         events: EventLog | None = None,
+        *,
+        bond: Bond = Bond.WEAK,
     ) -> bool:
         """Proximidade estática. NÃO transfere posse; vínculo fraco não isenta do flag.
 
@@ -328,11 +330,14 @@ class PartyManager:
         chamadas antigas — o orquestrador deve sempre passar o instante real do
         frame. Recusa não emite nada: evento é registro do que aconteceu, não
         do que foi cogitado. Quando `events` é `None`, nada é emitido.
+
+        `bond` existe só para a ablação de P1 do benchmark (`ablation.py`):
+        nenhum caminho de produção o passa.
         """
         if track_id in self._party_of:
             return False
 
-        self._parties[party_id].members[track_id] = Bond.WEAK
+        self._parties[party_id].members[track_id] = bond
         self._party_of[track_id] = party_id
 
         if events is not None:

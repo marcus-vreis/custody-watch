@@ -60,6 +60,8 @@ from dataclasses import asdict, dataclass, field, replace
 from itertools import combinations
 from typing import NamedTuple
 
+from .ablation import NONE as SEM_ABLACAO
+from .ablation import Ablation
 from .alerts import AlertItem, build_queue
 from .bag_registry import BagRegistry
 from .config import Config
@@ -77,6 +79,7 @@ from .types import (
     TERMINAL_BAG_STATES,
     Bag,
     BagState,
+    Bond,
     FlagLevel,
     Observation,
     Point,
@@ -314,9 +317,12 @@ class _Session:
         events: EventLog | None = None,
         *,
         terminal_archive: TerminalBagArchive | None = None,
+        ablations: frozenset[Ablation] = SEM_ABLACAO,
     ) -> None:
         self.plane = plane
         self.config = config
+        self.ablations = ablations
+        """Regras desligadas, só pelo benchmark (`ablation.py`). Vazio em produção."""
 
         self.events = events if events is not None else EventLog()
         self.flags = FlagStore()
@@ -502,10 +508,12 @@ class _Session:
         if not cobre(self.t - desde, self.config.party.weak_bond_s):
             return
 
+        # Ablação de P1: a proximidade concede vínculo forte.
+        bond = Bond.STRONG if Ablation.NO_P1 in self.ablations else Bond.WEAK
         if pa is not None and pb is None:
-            self.parties.join_weak(pa, b.track_id, t=self.t, events=self.events)
+            self.parties.join_weak(pa, b.track_id, t=self.t, events=self.events, bond=bond)
         elif pb is not None and pa is None:
-            self.parties.join_weak(pb, a.track_id, t=self.t, events=self.events)
+            self.parties.join_weak(pb, a.track_id, t=self.t, events=self.events, bond=bond)
 
     def party_for(self, track_id: int) -> int:
         """Grupo de quem precisa ter posse. Nasce aqui se ainda não existe."""
@@ -540,6 +548,9 @@ class _Session:
         Track já conhecido que volta de uma ausência fora da própria âncora
         passa pela mesma pergunta em `_confere_ancora`.
         """
+        if Ablation.NO_P2 in self.ablations:
+            return None  # a posição não resolve identidade: track novo é bagagem nova
+
         candidatas = self.registry.occluded_near(
             observation.position, self.config.registry.reidentification_radius_m
         )
@@ -547,12 +558,19 @@ class _Session:
             return None
 
         if len(candidatas) > 1:
+            if Ablation.NO_P3 in self.ablations:
+                return self._readota(observation, self._mais_proxima(observation, candidatas))
             self.registry.mark_ambiguous_candidates(
                 [bag.bag_id for bag in candidatas], t=self.t, events=self.events
             )
             return AMBIGUOUS
 
         return self._readota(observation, candidatas[0])
+
+    @staticmethod
+    def _mais_proxima(observation: Observation, candidatas: list[Bag]) -> Bag:
+        """Palpite da ablação de P3: a âncora mais próxima da observação."""
+        return min(candidatas, key=lambda bag: bag.anchor.distance_to(observation.position))
 
     def _readota(self, observation: Observation, bag: Bag, anterior: Bag | None = None) -> Bag:
         """Faz o track responder por `bag` e registra a religação.
@@ -622,6 +640,8 @@ class _Session:
         """
         if known.state in TERMINAL_BAG_STATES:
             return known
+        if Ablation.NO_P2 in self.ablations:
+            return known  # o id manda, não a posição
         if not self._voltando_de_ausencia(observation.track_id):
             return known
         if not self.registry.has_moved(observation):
@@ -635,6 +655,11 @@ class _Session:
             return known
 
         if len(candidatas) > 1:
+            if Ablation.NO_P3 in self.ablations:
+                escolhida = self._mais_proxima(observation, candidatas)
+                if escolhida.bag_id == known.bag_id:
+                    return known
+                return self._readota(observation, escolhida, anterior=known)
             self.registry.mark_ambiguous_candidates(
                 [bag.bag_id for bag in candidatas], t=self.t, events=self.events
             )
@@ -723,7 +748,8 @@ class _Session:
         if not cobre(self.t - bag.moved_since, self.config.custody.carry_confirm_s):
             return True
 
-        if not perto:
+        palpite = Ablation.NO_P3 in self.ablations and carrier is not None
+        if not perto and not palpite:
             # Bagagem que anda sozinha é mais provavelmente artefato de
             # projeção que bagagem levitando. P3 manda suprimir o alerta — mas
             # em silêncio ninguém consegue reconstruir por que a bagagem
@@ -732,7 +758,7 @@ class _Session:
             return True
 
         empatados = self._tied_nearest(observation, people)
-        if len(empatados) > 1:
+        if len(empatados) > 1 and not palpite:
             # Como no timeout de oclusão: mais de um candidato não tem como
             # ser escolhido, e P3 manda suprimir em vez de chutar.
             self._carry_ambiguous(bag, observation, carrier, empatados)
@@ -1125,7 +1151,8 @@ class _Session:
         ainda preenchido e `end_occlusion` dispara de novo, emitindo um
         segundo evento sobre um intervalo que este método já resolveu.
         """
-        if len(bag.occlusion_candidates) != 1:
+        palpite = Ablation.NO_P3 in self.ablations and bool(bag.occlusion_candidates)
+        if len(bag.occlusion_candidates) != 1 and not palpite:
             bag.state = BagState.AMBIGUA
             self.events.emit(
                 Event(
@@ -1145,7 +1172,8 @@ class _Session:
             bag.occlusion_candidates.clear()
             return
 
-        carrier = next(iter(bag.occlusion_candidates))
+        # Com P3 desligada e vários candidatos, o palpite é o menor track id.
+        carrier = min(bag.occlusion_candidates)
         resolve_removal(bag, carrier, self.parties, t=self.t, events=self.events)
         flag = flag_for_removal(bag, carrier, self.t, self.config.flags)
         if flag is not None:
@@ -1172,10 +1200,15 @@ class LiveSession:
         *,
         events: EventLog | None = None,
         terminal_archive: TerminalBagArchive | None = None,
+        ablations: frozenset[Ablation] = SEM_ABLACAO,
     ) -> None:
         self._plane = plane
         self._s = _Session(
-            plane, config or Config(), events=events, terminal_archive=terminal_archive
+            plane,
+            config or Config(),
+            events=events,
+            terminal_archive=terminal_archive,
+            ablations=ablations,
         )
         self._retention = self._s.registry.retention_status()
         self._trava = threading.Lock()
@@ -1372,8 +1405,10 @@ def run_session(
     frames: Iterator[tuple[float, list[TrackedDetection]]],
     plane: GroundPlane,
     config: Config | None = None,
+    *,
+    ablations: frozenset[Ablation] = SEM_ABLACAO,
 ) -> SessionResult:
-    sessao = LiveSession(plane, config)
+    sessao = LiveSession(plane, config, ablations=ablations)
     for t, tracked in frames:
         sessao.feed(t, tracked)
     return sessao.result()
