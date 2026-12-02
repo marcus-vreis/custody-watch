@@ -188,7 +188,8 @@ def provenance(config: Config, args: argparse.Namespace) -> dict[str, Any]:
         "modo": MODE,
         "alcance": SCOPE,
         "gerado_utc": datetime.now(UTC).isoformat(),
-        "comando": [sys.executable, *sys.argv],
+        # "python", não sys.executable: o caminho local do venv não vai para o repo.
+        "comando": ["python", *sys.argv],
         "commit": {
             "sha": _git("rev-parse", "HEAD"),
             "sujo": None if status is None else bool(status),

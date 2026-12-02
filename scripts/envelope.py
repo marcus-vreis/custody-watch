@@ -349,7 +349,8 @@ def proveniencia(
         "modo": MODO,
         "alcance": ALCANCE,
         "gerado_utc": datetime.now(UTC).isoformat(),
-        "comando": [sys.executable, str(Path(__file__).relative_to(RAIZ)), *argv],
+        # "python", não sys.executable: o caminho local do venv não vai para o repo.
+        "comando": ["python", str(Path(__file__).relative_to(RAIZ)), *argv],
         "commit": {
             "sha": _git("rev-parse", "HEAD"),
             "sujo": None if status is None else bool(status),
