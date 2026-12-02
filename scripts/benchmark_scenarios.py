@@ -36,6 +36,10 @@ from custody_watch.config import Config
 from custody_watch.noise import NoiseModel, degrade
 from custody_watch.orchestrator import run_session
 from custody_watch.scenario_baseline import run_baseline
+from custody_watch.scenario_baseline_mean import (
+    DEFAULT_WINDOW_S,
+    run_mean_distance_baseline,
+)
 from custody_watch.scenario_scoring import (
     ALL_CATEGORIES,
     Category,
@@ -55,9 +59,12 @@ from custody_watch.scenarios import MIN_FPS, Scenario, build_scenarios, identity
 from custody_watch.tracking import TrackedDetection
 
 ROOT = Path(__file__).resolve().parents[1]
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 """2: ruído por nível (`ruido.niveis`), `ruido` em cada execução e agregado
-por seed com IC (`agregados.por_seed`)."""
+por seed com IC (`agregados.por_seed`).
+3: segunda baseline (`baseline_dist_media`, issue #133): cada execução ganha a
+chave `baseline_dist_media`, `execucoes.total` conta três pontuados por execução
+(sistema + 2 baselines) e `pontuacao.baselines` descreve as duas."""
 DEFAULT_FPS = (3.0, 10.0, 25.0)
 DEFAULT_SEEDS = (0, 1, 2)
 MODE = "sintetico: posições geradas, sem detector"
@@ -65,6 +72,11 @@ SCOPE = (
     "mede a LÓGICA de custódia com posições por construção no plano identidade; "
     "não demonstra detector, rastreador nem desempenho em vídeo real"
 )
+SYSTEM = "sistema"
+BASELINE = "baseline"
+BASELINE_MEAN = "baseline_dist_media"
+VARIANTS = (SYSTEM, BASELINE, BASELINE_MEAN)
+"""Quem é pontuado em cada execução, sobre o mesmo fluxo de quadros."""
 BASELINE_SCOPE = frozenset({Category.ACCUSATION, Category.UNATTENDED})
 CORRECT = frozenset({Verdict.CORRECT, Verdict.SILENT_CORRECT})
 
@@ -104,6 +116,7 @@ SOURCES = (
     "src/custody_watch/scenario_motion.py",
     "src/custody_watch/scenario_scoring.py",
     "src/custody_watch/scenario_baseline.py",
+    "src/custody_watch/scenario_baseline_mean.py",
     "src/custody_watch/scenario_seed_stats.py",
     "src/custody_watch/noise.py",
     "scripts/benchmark_scenarios.py",
@@ -168,7 +181,23 @@ def provenance(config: Config, args: argparse.Namespace) -> dict[str, Any]:
         "pontuacao": {
             "sistema": sorted(c.value for c in ALL_CATEGORIES),
             "baseline": sorted(c.value for c in BASELINE_SCOPE),
-            "nota": "a baseline não emite sinal de pessoa (N1/N2); esses itens não a pontuam",
+            "baseline_dist_media": sorted(c.value for c in BASELINE_SCOPE),
+            "nota": "as baselines não emitem sinal de pessoa (N1/N2); esses itens não as pontuam",
+            "baselines": {
+                BASELINE: (
+                    "regra ingênua de distância/tempo: dono = pessoa mais próxima no instante "
+                    "em que a bagagem parou (src/custody_watch/scenario_baseline.py)"
+                ),
+                BASELINE_MEAN: (
+                    "dono = pessoa de menor distância média à bagagem na janela de "
+                    f"{DEFAULT_WINDOW_S:g} s que termina quando a bagagem para, média sobre os "
+                    "quadros em que foi vista, só vale se a média ≤ owner_search_radius_m; "
+                    "demais regras e limiares iguais à ingênua; só posições e tempo; janela "
+                    "igual à do artigo de origem (Yang et al., arXiv 1810.11348, seção II-C), "
+                    "não ajustada nos cenários; não reproduz o método do artigo "
+                    "(src/custody_watch/scenario_baseline_mean.py)"
+                ),
+            },
         },
         "fontes_sha256": {name: _sha256(ROOT / name) for name in SOURCES},
     }
@@ -186,15 +215,17 @@ def _frames(
 
 def run_case(
     scn: Scenario, config: Config, fps: float, seed: int | None, level: str = CLEAN_LEVEL
-) -> tuple[Score, Score]:
-    """Uma execução: o mesmo fluxo de quadros para o sistema e para a baseline."""
+) -> dict[str, Score]:
+    """Uma execução: o mesmo fluxo de quadros para o sistema e para as baselines."""
     plane = identity_plane()
     result = run_session(_frames(scn, fps, seed, level), plane, config)
-    system = score(scn.expected, system_emissions(result.flags, result.events))
-    baseline = score(
-        scn.expected, run_baseline(_frames(scn, fps, seed, level), plane, config), BASELINE_SCOPE
-    )
-    return system, baseline
+    naive = run_baseline(_frames(scn, fps, seed, level), plane, config)
+    mean = run_mean_distance_baseline(_frames(scn, fps, seed, level), plane, config)
+    return {
+        SYSTEM: score(scn.expected, system_emissions(result.flags, result.events)),
+        BASELINE: score(scn.expected, naive, BASELINE_SCOPE),
+        BASELINE_MEAN: score(scn.expected, mean, BASELINE_SCOPE),
+    }
 
 
 def _conditions(seeds: Sequence[int], levels: Sequence[str]) -> list[tuple[str, int | None]]:
@@ -232,15 +263,10 @@ def evaluate(
         runs = []
         for level, seed in _conditions(seeds, levels):
             for fps in fps_list:
-                system, baseline = run_case(scn, config, fps, seed, level)
+                scores = run_case(scn, config, fps, seed, level)
                 runs.append(
-                    {
-                        "fps": fps,
-                        "ruido": level,
-                        "seed": seed,
-                        "sistema": system.to_dict(),
-                        "baseline": baseline.to_dict(),
-                    }
+                    {"fps": fps, "ruido": level, "seed": seed}
+                    | {who: scores[who].to_dict() for who in VARIANTS}
                 )
         clean = [r for r in runs if r["seed"] is None]
         out.append(
@@ -257,8 +283,7 @@ def evaluate(
                 "premissas_validas": all(p.valida for p in premissas),
                 "execucoes": runs,
                 "estavel_entre_fps": {
-                    who: len({r[who]["veredito"] for r in clean}) == 1
-                    for who in ("sistema", "baseline")
+                    who: len({r[who]["veredito"] for r in clean}) == 1 for who in VARIANTS
                 },
             }
         )
@@ -270,7 +295,7 @@ def outcomes(results: Sequence[dict[str, Any]]) -> list[RunOutcome]:
     out = []
     for item in results:
         for run in item["execucoes"]:
-            for who in ("sistema", "baseline"):
+            for who in VARIANTS:
                 correct = run[who]["veredito"] in CORRECT
                 for bucket in (item["invariant"], "total"):
                     out.append(
@@ -286,7 +311,7 @@ def aggregate(results: Sequence[dict[str, Any]], level: str) -> dict[str, Any]:
         for run in item["execucoes"]:
             if run["ruido"] != level:
                 continue
-            for who in ("sistema", "baseline"):
+            for who in VARIANTS:
                 key = item["invariant"]
                 for bucket in (key, "total"):
                     counter = groups.setdefault(bucket, {}).setdefault(who, Counter())
@@ -318,14 +343,16 @@ def table(results: Sequence[dict[str, Any]], fps_list: Sequence[float]) -> str:
         f"ALCANCE: {SCOPE}",
         "",
         f"{'cenário':30s} {'inv':5s} {'tipo':9s} {'sistema @' + taxas + ' fps':32s} "
-        f"{'baseline @' + taxas + ' fps':32s} premissas",
+        f"{'baseline @' + taxas + ' fps':32s} {'baseline_dist_media @' + taxas + ' fps':42s} "
+        "premissas",
     ]
     for item in results:
         clean = [r for r in item["execucoes"] if r["seed"] is None]
         ok = "ok" if item["premissas_validas"] else "FALHAM"
         lines.append(
             f"{item['name']:30s} {item['invariant']:5s} {item['kind']:9s} "
-            f"{_cell(clean, 'sistema'):32s} {_cell(clean, 'baseline'):32s} {ok}"
+            f"{_cell(clean, SYSTEM):32s} {_cell(clean, BASELINE):32s} "
+            f"{_cell(clean, BASELINE_MEAN):42s} {ok}"
         )
     return "\n".join(lines)
 
@@ -347,7 +374,7 @@ def _seed_summary(rows: Sequence[dict[str, Any]]) -> list[str]:
             continue
         ic = "sem IC" if r["ic_inf"] is None else f"[{r['ic_inf']:.3f}, {r['ic_sup']:.3f}]"
         lines.append(
-            f"  {r['variante']:8s} {r['fps']:>4g} fps {r['ruido']:9s} "
+            f"  {r['variante']:20s} {r['fps']:>4g} fps {r['ruido']:9s} "
             f"n={r['n_seeds']:<2d} média {r['media']:.3f} {ic}"
         )
     return lines
@@ -394,7 +421,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     results = evaluate(scenarios, config, args.fps, seeds, levels)
     runs = len(results) * len(args.fps) * (1 + len(seeds) * len(levels))
     document = provenance(config, args) | {
-        "execucoes": {"cenarios": len(results), "por_sistema": runs, "total": 2 * runs},
+        "execucoes": {"cenarios": len(results), "por_sistema": runs, "total": len(VARIANTS) * runs},
         "cenarios": results,
         "agregados": {
             "limpo": aggregate(results, CLEAN_LEVEL),
