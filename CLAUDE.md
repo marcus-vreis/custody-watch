@@ -10,6 +10,8 @@ Instruções operacionais completas em [AGENTS.md](AGENTS.md); fluxo e P1–P4 e
 - Hooks: `.venv\Scripts\python.exe -m pre_commit run --all-files` (inclui ruff e a suíte).
 - Nunca `uv run`, `uv sync` ou `uv pip`; nunca `--no-verify`. No PowerShell, ponha
   `.venv\Scripts` e `Git\usr\bin` no PATH e `PYTHONPATH=src` do worktree (ver AGENTS.md).
+- Armadilhas locais: sem `PYTHONIOENCODING=utf-8`, 5 testes de `tests/test_benchmark_scenarios.py`
+  falham por decode cp1252 no subprocess; o hook de pytest exige `.venv\Scripts` no PATH.
 - CI: workflow `checks`. PRs de forks exigem aprovação do run antes de rodar.
 
 ## Convenções
