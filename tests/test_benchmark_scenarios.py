@@ -187,3 +187,19 @@ def test_cenario_desconhecido_e_recusado(tmp_path):
 
     assert execucao.returncode != 0
     assert not saida.exists()
+
+
+def test_sem_execucoes_omite_o_detalhe_e_mantem_agregados(tmp_path):
+    completo, resumo = tmp_path / "c.json", tmp_path / "r.json"
+
+    assert roda("--output", str(completo), *RUIDO_SEEDS).returncode == 0
+    assert roda("--output", str(resumo), *RUIDO_SEEDS, "--sem-execucoes").returncode == 0
+
+    a = json.loads(completo.read_text(encoding="utf-8"))
+    b = json.loads(resumo.read_text(encoding="utf-8"))
+    assert a["execucoes_individuais"] is True
+    assert b["execucoes_individuais"] is False
+    assert all("execucoes" in c for c in a["cenarios"])
+    assert not any("execucoes" in c for c in b["cenarios"])
+    assert a["agregados"] == b["agregados"]
+    assert b["execucoes"] == a["execucoes"]

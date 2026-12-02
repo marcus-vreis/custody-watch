@@ -162,6 +162,7 @@ def provenance(config: Config, args: argparse.Namespace) -> dict[str, Any]:
         "config": asdict(config),
         "fps": list(args.fps),
         "nota_alcance": REACH_NOTE,
+        "execucoes_individuais": not args.sem_execucoes,
         "seeds": list(args.seeds) if args.noise else [],
         "ruido": (
             {
@@ -393,6 +394,12 @@ def _parser() -> argparse.ArgumentParser:
         default=["leve"],
         help="níveis declarados usados com --noise (default: leve)",
     )
+    parser.add_argument(
+        "--sem-execucoes",
+        action="store_true",
+        help="omite `execucoes` de cada cenário (só agregados e proveniência): "
+        "o JSON completo passa de 1 MB, limite dos hooks do repositório",
+    )
     parser.add_argument("--scenarios", nargs="+", help="subconjunto por nome (default: todos)")
     return parser
 
@@ -429,6 +436,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             "por_seed": aggregate_over_seeds(outcomes(results)),
         },
     }
+
+    if args.sem_execucoes:
+        document["cenarios"] = [
+            {k: v for k, v in item.items() if k != "execucoes"} for item in results
+        ]
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("x", encoding="utf-8") as handle:
