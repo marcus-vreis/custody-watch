@@ -4,7 +4,7 @@
   "alcance": "posições sintéticas: as caixas vêm do gabarito do CAVIAR e o ruído é injetado por custody_watch.noise; mede a degradação da LÓGICA de custódia sob ruído declarado. Não demonstra detector, rastreador nem associação calculada, e não substitui a gravação encenada",
   "gerado_utc": "2026-12-02T00:15:42.564571+00:00",
   "comando": [
-    "C:\\Users\\marcus\\Documents\\custody-watch\\.venv\\Scripts\\python.exe",
+    "python",
     "scripts\\envelope.py",
     "--seeds",
     "1",

@@ -4,7 +4,7 @@
   "alcance": "mede a LÓGICA de custódia com posições por construção no plano identidade; não demonstra detector, rastreador nem desempenho em vídeo real",
   "gerado_utc": "2026-12-02T01:44:55.508068+00:00",
   "comando": [
-    "C:\\Users\\marcus\\Documents\\custody-watch\\.venv\\Scripts\\python.exe",
+    "python",
     "scripts/benchmark_scenarios.py",
     "--sem-execucoes",
     "--output",
