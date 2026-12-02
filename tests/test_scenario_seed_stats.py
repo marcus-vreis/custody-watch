@@ -6,6 +6,7 @@ from custody_watch.scenario_seed_stats import (
     RunOutcome,
     aggregate_over_seeds,
     ci_description,
+    paired_difference,
     seed_interval,
 )
 
@@ -129,3 +130,26 @@ def test_descricao_do_metodo_registra_limites():
     assert "t de Student" in descricao["metodo"]
     assert any("sem IC" in limite for limite in descricao["limites"])
     assert any("degenerado" in limite for limite in descricao["limites"])
+
+
+def test_diferenca_pareada_conferida_a_mao():
+    # diferenças [0,4; 0,2; 0,2; 0; 0,2]: média 0,2, mesmo s e meia-largura do caso acima
+    intervalo = paired_difference([1.0] * 5, [0.6, 0.8, 0.8, 1.0, 0.8])
+
+    assert intervalo.n_seeds == 5
+    assert intervalo.media == pytest.approx(0.2)
+    assert intervalo.ic_inf == pytest.approx(0.024402, abs=1e-6)
+    assert intervalo.ic_sup == pytest.approx(0.375598, abs=1e-6)
+
+
+def test_diferenca_pareada_pode_ser_negativa_e_uma_seed_nao_tem_ic():
+    negativa = paired_difference([0.5, 0.5, 0.5], [1.0, 1.0, 1.0])
+    assert negativa.media == pytest.approx(-0.5)
+    assert (negativa.ic_inf, negativa.ic_sup) == (pytest.approx(-0.5), pytest.approx(-0.5))
+    unica = paired_difference([0.9], [0.4])
+    assert unica.media == pytest.approx(0.5) and unica.ic_inf is None
+
+
+def test_diferenca_pareada_recusa_seeds_diferentes():
+    with pytest.raises(ValueError):
+        paired_difference([1.0, 1.0], [1.0])

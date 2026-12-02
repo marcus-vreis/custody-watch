@@ -28,7 +28,9 @@ def test_json_traz_proveniencia_alcance_e_resultados(tmp_path):
 
     assert execucao.returncode == 0, execucao.stderr
     doc = json.loads(saida.read_text(encoding="utf-8"))
-    assert doc["schema_version"] == 3
+    assert doc["schema_version"] == 4
+    assert doc["ablacao"] is False
+    assert doc["pontuacao"]["ablacao"] is None
     assert doc["modo"] == "sintetico: posições geradas, sem detector"
     assert "não demonstra detector" in doc["alcance"]
     assert len(doc["commit"]["sha"]) == 40
@@ -203,3 +205,48 @@ def test_sem_execucoes_omite_o_detalhe_e_mantem_agregados(tmp_path):
     assert not any("execucoes" in c for c in b["cenarios"])
     assert a["agregados"] == b["agregados"]
     assert b["execucoes"] == a["execucoes"]
+
+
+def test_ablacao_pontua_variantes_sobre_as_mesmas_seeds_e_agrega_a_queda(tmp_path):
+    base, abl = tmp_path / "base.json", tmp_path / "abl.json"
+
+    assert roda("--output", str(base), *RUIDO_SEEDS).returncode == 0
+    execucao = roda("--output", str(abl), *RUIDO_SEEDS, "--ablacao")
+    assert execucao.returncode == 0, execucao.stderr
+
+    a = json.loads(base.read_text(encoding="utf-8"))
+    b = json.loads(abl.read_text(encoding="utf-8"))
+    assert b["ablacao"] is True
+    assert set(b["pontuacao"]["ablacao"]["variantes"]) == {"sem_p1", "sem_p2", "sem_p3"}
+    assert b["execucoes"]["por_sistema"] == a["execucoes"]["por_sistema"]
+    assert b["execucoes"]["total"] == 6 * b["execucoes"]["por_sistema"]
+    run = b["cenarios"][0]["execucoes"][0]
+    assert {"sistema", "sem_p1", "sem_p2", "sem_p3", "baseline", "baseline_dist_media"} <= set(run)
+
+    # Pontuar as variantes não muda o sistema nem as baselines: mesmas execuções, mesmo resultado.
+    for who in ("sistema", "baseline", "baseline_dist_media"):
+        assert [r[who] for c in a["cenarios"] for r in c["execucoes"]] == [
+            r[who] for c in b["cenarios"] for r in c["execucoes"]
+        ]
+    rows = {
+        (r["variante"], r["principio"], r["fps"], r["ruido"]): r for r in b["agregados"]["ablacao"]
+    }
+    por_seed = {
+        (r["variante"], r["principio"], r["fps"], r["ruido"]): r for r in b["agregados"]["por_seed"]
+    }
+    ruidosa = rows[("sem_p3", "total", 3.0, "forte")]
+    assert ruidosa["n_seeds"] == 2 and ruidosa["seeds"] == [4, 5]
+    sistema = por_seed[("sistema", "total", 3.0, "forte")]["taxa_por_seed"]
+    sem_p3 = por_seed[("sem_p3", "total", 3.0, "forte")]["taxa_por_seed"]
+    assert ruidosa["queda_por_seed"] == [x - y for x, y in zip(sistema, sem_p3, strict=True)]
+    limpa = rows[("sem_p3", "total", 3.0, "sem_ruido")]
+    assert limpa["n_seeds"] == 1 and limpa["ic_inf"] is None
+    assert "ablação" in execucao.stdout
+
+
+def test_ablacao_sem_ruido_e_recusada(tmp_path):
+    execucao = roda("--output", str(tmp_path / "x.json"), *SUBCONJUNTO, "--ablacao")
+
+    assert execucao.returncode != 0
+    assert "--noise" in execucao.stderr
+    assert not (tmp_path / "x.json").exists()

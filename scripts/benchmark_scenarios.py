@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
 """Benchmark sintético de custódia: cenários com gabarito × fps, sistema e baseline.
 
-Cada cenário de `custody_watch.scenarios` roda no sistema (`run_session`) e
-na baseline ingênua (`scenario_baseline`), nas mesmas taxas de quadro, e é
-pontuado contra o gabarito por `scenario_scoring`. Com `--noise`, roda de
+Cada cenário de `custody_watch.scenarios` roda no sistema (`run_session`), na
+baseline ingênua (`scenario_baseline`) e na de distância média, nas mesmas
+taxas de quadro, e é pontuado contra o gabarito por `scenario_scoring`. Com `--noise`, roda de
 novo sob cada nível de ruído declarado (`--noise-levels`, via
 `custody_watch.noise.degrade`) com seeds explícitas, e agrega a taxa de acerto
 por seed com intervalo de confiança (`custody_watch.scenario_seed_stats`).
 
 **Alcance**: mede a LÓGICA de custódia com posições por construção, no plano
 identidade. Não demonstra detector, rastreador nem desempenho em vídeo real.
+
+Com `--ablacao`, roda também o sistema com UM princípio desligado por vez
+(`custody_watch.ablation`: `sem_p1`, `sem_p2`, `sem_p3`), sobre o mesmo fluxo de
+quadros, e agrega a queda em relação ao sistema completo, com IC pareado por seed
+(`agregados.ablacao`). A ablação só existe neste script.
 
 Resultado ruim não vira código de saída: o script sai 0 sempre que conseguiu
 medir e gravar; só erro de execução sai diferente de 0.
@@ -32,6 +37,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from custody_watch.ablation import Ablation
 from custody_watch.config import Config
 from custody_watch.noise import NoiseModel, degrade
 from custody_watch.orchestrator import run_session
@@ -54,17 +60,23 @@ from custody_watch.scenario_seed_stats import (
     RunOutcome,
     aggregate_over_seeds,
     ci_description,
+    paired_difference,
 )
 from custody_watch.scenarios import MIN_FPS, Scenario, build_scenarios, identity_plane
 from custody_watch.tracking import TrackedDetection
 
 ROOT = Path(__file__).resolve().parents[1]
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 """2: ruído por nível (`ruido.niveis`), `ruido` em cada execução e agregado
 por seed com IC (`agregados.por_seed`).
 3: segunda baseline (`baseline_dist_media`, issue #133): cada execução ganha a
 chave `baseline_dist_media`, `execucoes.total` conta três pontuados por execução
-(sistema + 2 baselines) e `pontuacao.baselines` descreve as duas."""
+(sistema + 2 baselines) e `pontuacao.baselines` descreve as duas.
+4: ablação por princípio (issue #132): com `--ablacao`, cada execução ganha as
+chaves `sem_p1`, `sem_p2` e `sem_p3`, `execucoes.total` conta as seis variantes,
+`pontuacao.ablacao` descreve as três e `agregados.ablacao` traz a queda em relação
+ao sistema completo por seed, com IC pareado. Sem `--ablacao` o documento só
+muda o `schema_version` e ganha `ablacao: false`."""
 DEFAULT_FPS = (3.0, 10.0, 25.0)
 DEFAULT_SEEDS = (0, 1, 2)
 MODE = "sintetico: posições geradas, sem detector"
@@ -77,6 +89,29 @@ BASELINE = "baseline"
 BASELINE_MEAN = "baseline_dist_media"
 VARIANTS = (SYSTEM, BASELINE, BASELINE_MEAN)
 """Quem é pontuado em cada execução, sobre o mesmo fluxo de quadros."""
+ABLATIONS: dict[str, Ablation] = {a.value: a for a in Ablation}
+"""Variantes do sistema com uma regra desligada (só com `--ablacao`)."""
+ABLATED_PRINCIPLE = {"sem_p1": "P1", "sem_p2": "P2", "sem_p3": "P3"}
+ABLATION_NOTE = (
+    "cada variante desliga exatamente uma regra, só neste script (custody_watch.ablation); "
+    "mesmas seeds, cenários, ruído e métrica do sistema completo; a queda é sistema menos "
+    "variante, por seed, com IC t de Student sobre as diferenças pareadas"
+)
+ABLATION_RULES = {
+    "sem_p1": "proximidade estática prolongada concede vínculo forte (no padrão, fraco)",
+    "sem_p2": "a posição não resolve identidade de bagagem: sem readoção de track novo sobre "
+    "âncora ocluída e sem troca de id por posição; vale o id do track",
+    "sem_p3": "onde o sistema declararia AMBIGUA entre candidatos, escolhe um (a âncora ou a "
+    "pessoa mais próxima; no timeout de oclusão, o menor id) e decide; sem candidato nenhum "
+    "a abstenção fica",
+}
+
+
+def active_variants(ablacao: bool) -> tuple[str, ...]:
+    """Variantes pontuadas: o sistema completo, as ablações (se pedidas) e as baselines."""
+    return (SYSTEM, *ABLATIONS, *VARIANTS[1:]) if ablacao else VARIANTS
+
+
 BASELINE_SCOPE = frozenset({Category.ACCUSATION, Category.UNATTENDED})
 CORRECT = frozenset({Verdict.CORRECT, Verdict.SILENT_CORRECT})
 
@@ -163,6 +198,7 @@ def provenance(config: Config, args: argparse.Namespace) -> dict[str, Any]:
         "fps": list(args.fps),
         "nota_alcance": REACH_NOTE,
         "execucoes_individuais": not args.sem_execucoes,
+        "ablacao": args.ablacao,
         "seeds": list(args.seeds) if args.noise else [],
         "ruido": (
             {
@@ -183,6 +219,18 @@ def provenance(config: Config, args: argparse.Namespace) -> dict[str, Any]:
             "sistema": sorted(c.value for c in ALL_CATEGORIES),
             "baseline": sorted(c.value for c in BASELINE_SCOPE),
             "baseline_dist_media": sorted(c.value for c in BASELINE_SCOPE),
+            "ablacao": (
+                {
+                    "nota": ABLATION_NOTE,
+                    "escopo": sorted(c.value for c in ALL_CATEGORIES),
+                    "variantes": {
+                        name: {"principio": ABLATED_PRINCIPLE[name], "regra_desligada": rule}
+                        for name, rule in ABLATION_RULES.items()
+                    },
+                }
+                if args.ablacao
+                else None
+            ),
             "nota": "as baselines não emitem sinal de pessoa (N1/N2); esses itens não as pontuam",
             "baselines": {
                 BASELINE: (
@@ -215,18 +263,28 @@ def _frames(
 
 
 def run_case(
-    scn: Scenario, config: Config, fps: float, seed: int | None, level: str = CLEAN_LEVEL
+    scn: Scenario,
+    config: Config,
+    fps: float,
+    seed: int | None,
+    level: str = CLEAN_LEVEL,
+    ablacao: bool = False,
 ) -> dict[str, Score]:
-    """Uma execução: o mesmo fluxo de quadros para o sistema e para as baselines."""
+    """Uma execução: o mesmo fluxo de quadros para o sistema, as ablações e as baselines."""
     plane = identity_plane()
     result = run_session(_frames(scn, fps, seed, level), plane, config)
     naive = run_baseline(_frames(scn, fps, seed, level), plane, config)
     mean = run_mean_distance_baseline(_frames(scn, fps, seed, level), plane, config)
-    return {
-        SYSTEM: score(scn.expected, system_emissions(result.flags, result.events)),
-        BASELINE: score(scn.expected, naive, BASELINE_SCOPE),
-        BASELINE_MEAN: score(scn.expected, mean, BASELINE_SCOPE),
-    }
+    scores = {SYSTEM: score(scn.expected, system_emissions(result.flags, result.events))}
+    if ablacao:
+        for name, ablation in ABLATIONS.items():
+            ablated = run_session(
+                _frames(scn, fps, seed, level), plane, config, ablations=frozenset({ablation})
+            )
+            scores[name] = score(scn.expected, system_emissions(ablated.flags, ablated.events))
+    scores[BASELINE] = score(scn.expected, naive, BASELINE_SCOPE)
+    scores[BASELINE_MEAN] = score(scn.expected, mean, BASELINE_SCOPE)
+    return scores
 
 
 def _conditions(seeds: Sequence[int], levels: Sequence[str]) -> list[tuple[str, int | None]]:
@@ -257,17 +315,19 @@ def evaluate(
     fps_list: Sequence[float],
     seeds: Sequence[int],
     levels: Sequence[str] = ("leve",),
+    ablacao: bool = False,
 ) -> list[dict[str, Any]]:
+    variants = active_variants(ablacao)
     out = []
     for scn in scenarios:
         premissas = scn.premissas(config)
         runs = []
         for level, seed in _conditions(seeds, levels):
             for fps in fps_list:
-                scores = run_case(scn, config, fps, seed, level)
+                scores = run_case(scn, config, fps, seed, level, ablacao)
                 runs.append(
                     {"fps": fps, "ruido": level, "seed": seed}
-                    | {who: scores[who].to_dict() for who in VARIANTS}
+                    | {who: scores[who].to_dict() for who in variants}
                 )
         clean = [r for r in runs if r["seed"] is None]
         out.append(
@@ -284,19 +344,19 @@ def evaluate(
                 "premissas_validas": all(p.valida for p in premissas),
                 "execucoes": runs,
                 "estavel_entre_fps": {
-                    who: len({r[who]["veredito"] for r in clean}) == 1 for who in VARIANTS
+                    who: len({r[who]["veredito"] for r in clean}) == 1 for who in variants
                 },
             }
         )
     return out
 
 
-def outcomes(results: Sequence[dict[str, Any]]) -> list[RunOutcome]:
+def outcomes(results: Sequence[dict[str, Any]], ablacao: bool = False) -> list[RunOutcome]:
     """Cada execução pontuada, por invariante e também no balde `total`."""
     out = []
     for item in results:
         for run in item["execucoes"]:
-            for who in VARIANTS:
+            for who in active_variants(ablacao):
                 correct = run[who]["veredito"] in CORRECT
                 for bucket in (item["invariant"], "total"):
                     out.append(
@@ -305,14 +365,16 @@ def outcomes(results: Sequence[dict[str, Any]]) -> list[RunOutcome]:
     return out
 
 
-def aggregate(results: Sequence[dict[str, Any]], level: str) -> dict[str, Any]:
+def aggregate(
+    results: Sequence[dict[str, Any]], level: str, ablacao: bool = False
+) -> dict[str, Any]:
     """Contagem de vereditos por invariante num nível de ruído, por quem foi pontuado."""
     groups: dict[str, dict[str, Counter]] = {}
     for item in results:
         for run in item["execucoes"]:
             if run["ruido"] != level:
                 continue
-            for who in VARIANTS:
+            for who in active_variants(ablacao):
                 key = item["invariant"]
                 for bucket in (key, "total"):
                     counter = groups.setdefault(bucket, {}).setdefault(who, Counter())
@@ -337,24 +399,24 @@ def _cell(runs: Sequence[dict[str, Any]], who: str) -> str:
     return " ".join(f"{fps:g}:{v}" for fps, v in verdicts)
 
 
-def table(results: Sequence[dict[str, Any]], fps_list: Sequence[float]) -> str:
+def table(
+    results: Sequence[dict[str, Any]], fps_list: Sequence[float], ablacao: bool = False
+) -> str:
     taxas = "/".join(f"{f:g}" for f in fps_list)
+    variants = active_variants(ablacao)
+    widths = {who: max(32, len(who) + len(taxas) + 8) for who in variants}
+    header = " ".join(f"{who + ' @' + taxas + ' fps':{widths[who]}s}" for who in variants)
     lines = [
         f"MODO: {MODE}",
         f"ALCANCE: {SCOPE}",
         "",
-        f"{'cenário':30s} {'inv':5s} {'tipo':9s} {'sistema @' + taxas + ' fps':32s} "
-        f"{'baseline @' + taxas + ' fps':32s} {'baseline_dist_media @' + taxas + ' fps':42s} "
-        "premissas",
+        f"{'cenário':30s} {'inv':5s} {'tipo':9s} {header} premissas",
     ]
     for item in results:
         clean = [r for r in item["execucoes"] if r["seed"] is None]
         ok = "ok" if item["premissas_validas"] else "FALHAM"
-        lines.append(
-            f"{item['name']:30s} {item['invariant']:5s} {item['kind']:9s} "
-            f"{_cell(clean, SYSTEM):32s} {_cell(clean, BASELINE):32s} "
-            f"{_cell(clean, BASELINE_MEAN):42s} {ok}"
-        )
+        cells = " ".join(f"{_cell(clean, who):{widths[who]}s}" for who in variants)
+        lines.append(f"{item['name']:30s} {item['invariant']:5s} {item['kind']:9s} {cells} {ok}")
     return "\n".join(lines)
 
 
@@ -381,6 +443,64 @@ def _seed_summary(rows: Sequence[dict[str, Any]]) -> list[str]:
     return lines
 
 
+def ablation_rows(per_seed: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Queda de cada variante em relação ao sistema completo, por célula e por seed.
+
+    `queda` = taxa do sistema menos a da variante, seed a seed (mesmas seeds,
+    mesmo fluxo de quadros). `ic_inf`/`ic_sup` cobrem a média das diferenças;
+    um IC que contém 0 não sustenta nem queda nem ganho. Sem ruído (n = 1) não
+    há IC.
+    """
+    cells = {(r["variante"], r["principio"], r["fps"], r["ruido"]): r for r in per_seed}
+    rows = []
+    for (variante, principio, fps, ruido), ablated in sorted(cells.items()):
+        if variante not in ABLATIONS:
+            continue
+        full = cells[(SYSTEM, principio, fps, ruido)]
+        if full["seeds"] != ablated["seeds"]:
+            raise ValueError(f"seeds diferentes entre sistema e {variante} em {principio}")
+        diff = paired_difference(full["taxa_por_seed"], ablated["taxa_por_seed"])
+        rows.append(
+            {
+                "variante": variante,
+                "principio_desligado": ABLATED_PRINCIPLE[variante],
+                "principio": principio,
+                "fps": fps,
+                "ruido": ruido,
+                "seeds": full["seeds"],
+                "taxa_sistema": full["media"],
+                "taxa_variante": ablated["media"],
+                "queda_por_seed": [
+                    a - b
+                    for a, b in zip(full["taxa_por_seed"], ablated["taxa_por_seed"], strict=True)
+                ],
+                "n_seeds": diff.n_seeds,
+                "queda_media": diff.media,
+                "ic_inf": diff.ic_inf,
+                "ic_sup": diff.ic_sup,
+            }
+        )
+    return rows
+
+
+def _ablation_summary(rows: Sequence[dict[str, Any]]) -> list[str]:
+    lines = [
+        "",
+        "ablação: queda = sistema - variante, no balde do princípio desligado "
+        f"e no total (IC pareado: {CI_METHOD}):",
+    ]
+    for r in rows:
+        if r["principio"] not in (r["principio_desligado"], "total"):
+            continue
+        ic = "sem IC" if r["ic_inf"] is None else f"[{r['ic_inf']:+.3f}, {r['ic_sup']:+.3f}]"
+        lines.append(
+            f"  {r['variante']:7s} {r['principio']:5s} {r['fps']:>4g} fps {r['ruido']:9s} "
+            f"n={r['n_seeds']:<2d} sistema {r['taxa_sistema']:.3f} variante "
+            f"{r['taxa_variante']:.3f} queda {r['queda_media']:+.3f} {ic}"
+        )
+    return lines
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--output", type=Path, required=True, help="JSON novo; nunca sobrescreve")
@@ -399,6 +519,12 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="omite `execucoes` de cada cenário (só agregados e proveniência): "
         "o JSON completo passa de 1 MB, limite dos hooks do repositório",
+    )
+    parser.add_argument(
+        "--ablacao",
+        action="store_true",
+        help="pontua também o sistema com um princípio desligado por vez (sem_p1, sem_p2, "
+        "sem_p3) e agrega a queda com IC pareado por seed (precisa de --noise)",
     )
     parser.add_argument("--scenarios", nargs="+", help="subconjunto por nome (default: todos)")
     return parser
@@ -419,23 +545,31 @@ def main(argv: Sequence[str] | None = None) -> int:
             parser.error(f"cenários desconhecidos: {unknown}; conhecidos: {sorted(known)}")
         scenarios = tuple(s for s in scenarios if s.name in args.scenarios)
 
+    if args.ablacao and not args.noise:
+        parser.error("--ablacao precisa de --noise: a queda se mede sobre seeds")
     if len(set(args.seeds)) != len(args.seeds) or len(set(args.noise_levels)) != len(
         args.noise_levels
     ):
         parser.error("seeds e níveis de ruído não podem se repetir")
     seeds = list(args.seeds) if args.noise else []
     levels = list(args.noise_levels) if args.noise else []
-    results = evaluate(scenarios, config, args.fps, seeds, levels)
+    results = evaluate(scenarios, config, args.fps, seeds, levels, args.ablacao)
     runs = len(results) * len(args.fps) * (1 + len(seeds) * len(levels))
     document = provenance(config, args) | {
-        "execucoes": {"cenarios": len(results), "por_sistema": runs, "total": len(VARIANTS) * runs},
+        "execucoes": {
+            "cenarios": len(results),
+            "por_sistema": runs,
+            "total": len(active_variants(args.ablacao)) * runs,
+        },
         "cenarios": results,
         "agregados": {
-            "limpo": aggregate(results, CLEAN_LEVEL),
-            "ruido": {lv: aggregate(results, lv) for lv in levels} if seeds else None,
-            "por_seed": aggregate_over_seeds(outcomes(results)),
+            "limpo": aggregate(results, CLEAN_LEVEL, args.ablacao),
+            "ruido": {lv: aggregate(results, lv, args.ablacao) for lv in levels} if seeds else None,
+            "por_seed": aggregate_over_seeds(outcomes(results, args.ablacao)),
         },
     }
+    if args.ablacao:
+        document["agregados"]["ablacao"] = ablation_rows(document["agregados"]["por_seed"])
 
     if args.sem_execucoes:
         document["cenarios"] = [
@@ -446,11 +580,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     with args.output.open("x", encoding="utf-8") as handle:
         handle.write(json.dumps(document, ensure_ascii=False, indent=2, allow_nan=False) + "\n")
 
-    report = [table(results, args.fps), *_summary(document["agregados"]["limpo"], "limpo")]
+    report = [
+        table(results, args.fps, args.ablacao),
+        *_summary(document["agregados"]["limpo"], "limpo"),
+    ]
     for lv in levels:
         report += _summary(document["agregados"]["ruido"][lv], f"ruído {lv}, seeds {seeds}")
     if seeds:
         report += _seed_summary(document["agregados"]["por_seed"])
+    if args.ablacao:
+        report += _ablation_summary(document["agregados"]["ablacao"])
     report += ["", f"{runs} execuções por sistema; JSON em {args.output}"]
     print("\n".join(report))
     return 0

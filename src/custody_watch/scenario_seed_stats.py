@@ -69,6 +69,31 @@ def seed_interval(rates: Sequence[float], level: float = CI_LEVEL) -> SeedInterv
     return SeedInterval(n, mean, max(0.0, mean - half), min(1.0, mean + half))
 
 
+def paired_difference(rates_a: Sequence[float], rates_b: Sequence[float]) -> SeedInterval:
+    """IC t de Student da média de `a - b`, seed a seed (mesmas seeds, mesma ordem).
+
+    `a` e `b` são taxas por seed em [0, 1]; a diferença vai de -1 a 1 e o IC é
+    limitado a esse intervalo. Pareado porque as duas variantes rodam sobre o
+    mesmo fluxo de quadros degradado pela mesma seed: o IC de cada uma sozinha
+    não diz se a DIFERENÇA entre elas é distinguível de zero.
+    """
+    if len(rates_a) != len(rates_b):
+        raise ValueError("as duas variantes precisam das mesmas seeds")
+    if not rates_a:
+        raise ValueError("sem taxas: esperado ao menos uma seed")
+    for rate in (*rates_a, *rates_b):
+        if not (math.isfinite(rate) and 0.0 <= rate <= 1.0):
+            raise ValueError(f"taxa fora de [0, 1]: {rate!r}")
+    diffs = [a - b for a, b in zip(rates_a, rates_b, strict=True)]
+    n = len(diffs)
+    mean = math.fsum(diffs) / n
+    if n == 1:
+        return SeedInterval(1, mean, None, None)
+    sd = math.sqrt(math.fsum((d - mean) ** 2 for d in diffs) / (n - 1))
+    half = float(stats.t.ppf(0.5 + CI_LEVEL / 2, n - 1)) * sd / math.sqrt(n)
+    return SeedInterval(n, mean, max(-1.0, mean - half), min(1.0, mean + half))
+
+
 @dataclass(frozen=True)
 class RunOutcome:
     """Uma execução pontuada: quem, em que célula, com que seed, acertou ou não."""
@@ -134,5 +159,6 @@ __all__ = [
     "SeedInterval",
     "aggregate_over_seeds",
     "ci_description",
+    "paired_difference",
     "seed_interval",
 ]
