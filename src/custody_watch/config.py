@@ -254,8 +254,7 @@ SAFE_BOUNDS: dict[str, Bounds] = {
     "party.weak_bond_s": Bounds(
         10.0,
         600.0,
-        "abaixo de 10s qualquer passagem casual vira vinculo fraco, e o flag de "
-        "quem so passou perto e atenuado sem motivo",
+        "abaixo de 10s qualquer passagem casual vira vinculo fraco sem motivo",
     ),
     "pipeline.max_observation_speed_ms": Bounds(
         12.0,

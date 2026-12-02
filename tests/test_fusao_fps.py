@@ -270,7 +270,7 @@ def test_premissa_do_estranho_que_senta_ao_lado():
 def test_vinculo_fraco_se_forma_no_mesmo_tempo_real(fps):
     """Com 25 quadros, os mesmos 60 s ao lado do dono viravam vínculo fraco em
     81,96 s a 25 fps, 82,4 s a 10 fps e 91,33 s a 3 fps: quase dez segundos a
-    mais, a 3 fps, em que quem senta ao lado não tinha o flag atenuado. Em
+    mais, a 3 fps, em que quem senta ao lado ainda não tinha o vínculo fraco. Em
     segundos, a diferença é a de um período."""
     referencia = vinculo_fraco_em(REFERENCIA_FPS)
 
