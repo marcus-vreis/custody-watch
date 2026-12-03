@@ -16,7 +16,7 @@
     "7",
     "8",
     "--data",
-    "C:/Users/marcus/Documents/custody-watch/data/caviar-baixado-2026-11-25",
+    "data/caviar-baixado-2026-11-25",
     "--output",
     "validation/envelope-ruido-2026-12-01.json"
   ],
