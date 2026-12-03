@@ -325,7 +325,7 @@ def _servidor(args: argparse.Namespace, painel: Painel, sessao: LiveSession) -> 
     )
 
 
-def _fonte(args: argparse.Namespace, parar: threading.Event, source_health=None):
+def _fonte(args: argparse.Namespace, parar: threading.Event, source_health=None, perfil=None):
     """Os quadros, e a câmera quando é ao vivo -- para contar o que se perdeu."""
     alvo, ao_vivo = fonte_de(args.fonte)
     if not ao_vivo:
@@ -339,7 +339,7 @@ def _fonte(args: argparse.Namespace, parar: threading.Event, source_health=None)
     if not captura.isOpened():
         captura.release()
         raise ValueError(f"não foi possível abrir a câmera {_source_label(str(alvo))}")
-    camera = CameraAoVivo(captura, parar=parar, source_health=source_health)
+    camera = CameraAoVivo(captura, parar=parar, source_health=source_health, perfil=perfil)
     return iter(camera), camera
 
 
@@ -434,7 +434,9 @@ def main() -> int:
         print(erro, file=sys.stderr)
         return 1
     try:
-        quadros, camera = (None, None) if reconnect else _fonte(args, parar, source_health=health)
+        quadros, camera = (
+            (None, None) if reconnect else _fonte(args, parar, source_health=health, perfil=perfil)
+        )
     except ValueError as erro:
         if journal is not None:
             journal.close(reason="initialization_failed")

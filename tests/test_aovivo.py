@@ -158,6 +158,25 @@ def test_camera_lenta_de_consumir_perde_quadro_velho_e_nao_acumula_atraso():
     assert captura.liberada
 
 
+def test_quadros_descartados_chegam_ao_perfil_e_batem_com_a_camera():
+    """O consumidor lento perde quadros; o número que a rota /metricas mostra
+    é o mesmo que a câmera conta, não uma estimativa."""
+    perfil = PerfilEstagios()
+    camera = CameraAoVivo(_CapturaInstantanea(400), perfil=perfil)
+
+    vistos = 0
+    for _ in camera:
+        vistos += 1
+        perfil.fim_de_quadro()
+        time.sleep(0.005)
+
+    snap = perfil.snapshot()
+    assert camera.perdidos > 0
+    assert snap["quadros_descartados_total"] == camera.perdidos
+    assert snap["quadros_descartados_total"] + vistos == 400
+    assert snap["quadros_descartados_janela"] <= snap["quadros_descartados_total"]
+
+
 def test_camera_ao_vivo_marca_o_tempo_pelo_relogio():
     """Quadro perdido é tempo que passou. Contar quadros em vez de relógio
     encolheria cada limiar em segundos na proporção dos quadros perdidos."""
