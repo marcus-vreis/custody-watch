@@ -393,6 +393,7 @@ def test_metricas_sem_perfil_nao_existe(no_ar):
 
 def test_metricas_traz_so_numeros_e_nunca_de_cache():
     perfil = PerfilEstagios()
+    perfil.descarta(2)
     for _ in range(3):
         with perfil.medir("detecta"):
             pass
@@ -413,5 +414,6 @@ def test_metricas_traz_so_numeros_e_nunca_de_cache():
 
     assert tipo.startswith("application/json") and cache == "no-store"
     assert corpo["janela_quadros"] == 3
+    assert corpo["quadros_descartados_total"] == 2
     assert set(corpo["estagios"]) == {"detecta", "quadro"}
     assert "p7" not in json.dumps(corpo)  # nada do estado da tela vaza para as métricas

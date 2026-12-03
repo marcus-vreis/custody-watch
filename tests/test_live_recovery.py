@@ -1,6 +1,7 @@
 """Reconexão sintética: sem rede, pesos, torch ou continuidade de custódia."""
 
 import threading
+import time
 
 import numpy as np
 import pytest
@@ -12,6 +13,7 @@ from custody_watch.journal_reader import iter_journal
 from custody_watch.live_recovery import LiveRecovery, RecoveryPolicy
 from custody_watch.orchestrator import LiveSession
 from custody_watch.painel import Painel
+from custody_watch.perfil import PerfilEstagios
 from custody_watch.source_health import SourceHealth
 from custody_watch.tracking import TrackedDetection
 from tests.test_occlusion import PLANO
@@ -36,7 +38,7 @@ class Capture:
 def build(tmp_path, factory, **kwargs):
     health = SourceHealth("live")
     writer = JournalWriter(tmp_path)
-    panel = Painel(source_health=health)
+    panel = Painel(source_health=health, perfil=kwargs.pop("perfil", None))
     recovery = LiveRecovery(
         capture_factory=factory,
         detector_factory=kwargs.pop("detector_factory", lambda: lambda _image: []),
@@ -111,6 +113,38 @@ def test_reconnect_recria_detector_sessao_e_namespace_sem_herdar_dono(tmp_path):
     assert old_events and all(r["segment_id"] == sessions[0][1] for r in old_events)
     starts = [r["payload"] for r in rows if r["kind"] == "segment_start"]
     assert starts[1]["gap_end_s"] >= starts[1]["gap_start_s"]
+
+
+def test_reconnect_leva_descartes_da_camera_ao_perfil_do_painel(tmp_path):
+    stop = threading.Event()
+    perfil = PerfilEstagios()
+
+    class Steady(Capture):
+        def read(self):
+            time.sleep(0.0005)
+            return super().read()
+
+    capture = Steady(400, threading.Event())
+
+    def slow_detector():
+        def detect(_image):
+            time.sleep(0.002)
+            return []
+
+        return detect
+
+    recovery, writer, panel = build(
+        tmp_path, lambda: capture, stop=stop, detector_factory=slow_detector, perfil=perfil
+    )
+    recovery.on_processed = lambda: stop.set() if panel.metricas()["janela_quadros"] >= 5 else None
+    try:
+        recovery.run()
+    finally:
+        writer.close()
+    metricas = panel.metricas()
+    assert metricas["janela_quadros"] >= 5
+    assert recovery.camera.perdidos > 0
+    assert metricas["quadros_descartados_total"] == recovery.camera.perdidos
 
 
 def test_esgota_tentativas_com_backoff_limitado_e_sem_erro_bruto(tmp_path):

@@ -28,7 +28,7 @@ import numpy as np
 from .calibration import uniform_scale_warning
 from .orchestrator import LiveSession
 from .painel import Painel, desenha, estado
-from .perfil import PERFIL_NULO
+from .perfil import PERFIL_NULO, PerfilEstagios
 from .source_health import SourceHealth
 from .tracking import TrackedDetection
 from .types import PERSON_CLASS
@@ -179,7 +179,9 @@ class CameraAoVivo:
         source_health: SourceHealth | None = None,
         *,
         capture_factory: Callable[[], Any] | None = None,
+        perfil: PerfilEstagios | None = None,
     ) -> None:
+        self._perfil = perfil
         self._captura = captura
         if (captura is None) == (capture_factory is None):
             raise ValueError("forneça captura ou capture_factory, exclusivamente")
@@ -344,7 +346,10 @@ class CameraAoVivo:
                     return
                 indice, t, imagem = self._ultimo
 
-            self.perdidos += indice - entregue - 1
+            perdidos = indice - entregue - 1
+            self.perdidos += perdidos
+            if self._perfil is not None and perdidos:
+                self._perfil.descarta(perdidos)
             entregue = indice
             yield t, imagem
 

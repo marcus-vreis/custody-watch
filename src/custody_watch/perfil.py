@@ -79,6 +79,9 @@ class PerfilEstagios:
         self._duracoes = {nome: deque(maxlen=janela) for nome in (*ESTAGIOS, TOTAL)}
         self._fins: deque[float] = deque(maxlen=janela)
         self._pendente = 0.0
+        self._descartados_total = 0
+        self._descartados_pendentes = 0
+        self._descartados: deque[int] = deque(maxlen=janela)
 
     def medir(self, estagio: str) -> _Medida:
         if estagio not in ESTAGIOS:
@@ -93,10 +96,24 @@ class PerfilEstagios:
             self._duracoes[estagio].append(duracao_s)
             self._pendente += duracao_s
 
+    def descarta(self, n: int) -> None:
+        """Quadros que a câmera leu e ninguém processou antes do próximo.
+
+        Contados no quadro que veio depois deles, para a janela dizer quantos
+        se perderam enquanto os últimos quadros eram processados.
+        """
+        if type(n) is not int or n < 0:
+            raise ValueError("descartados: esperado inteiro >= 0")
+        with self._trava:
+            self._descartados_total += n
+            self._descartados_pendentes += n
+
     def fim_de_quadro(self) -> None:
         with self._trava:
             self._duracoes[TOTAL].append(self._pendente)
             self._pendente = 0.0
+            self._descartados.append(self._descartados_pendentes)
+            self._descartados_pendentes = 0
             self._fins.append(self.relogio())
 
     def snapshot(self) -> dict[str, Any]:
@@ -106,11 +123,15 @@ class PerfilEstagios:
             estagios = {
                 nome: _resumo_ms(duracoes) for nome, duracoes in self._duracoes.items() if duracoes
             }
+            descartados_total = self._descartados_total
+            descartados_janela = sum(self._descartados)
         decorrido = fins[1] - fins[0] if fins else 0.0
         return {
             "janela_max_quadros": self.janela,
             "janela_quadros": quadros,
             "fps_efetivo": round((quadros - 1) / decorrido, 3) if decorrido > 0 else None,
+            "quadros_descartados_total": descartados_total,
+            "quadros_descartados_janela": descartados_janela,
             "estagios": estagios,
         }
 
@@ -132,6 +153,9 @@ class PerfilNulo:
 
     def medir(self, estagio: str) -> _MedidaNula:
         return self._medida
+
+    def descarta(self, n: int) -> None:
+        return None
 
     def fim_de_quadro(self) -> None:
         return None

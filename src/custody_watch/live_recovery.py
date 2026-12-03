@@ -115,6 +115,7 @@ class LiveRecovery:
                     relogio=self.clock,
                     parar=self.stop,
                     source_health=self.health,
+                    perfil=self.painel.perfil,
                 )
                 reason, fatal = "read_failed", None
                 detector = None

@@ -100,3 +100,16 @@ def test_log_nao_propaga_para_o_root(saida):
         raiz.removeHandler(espia)
     assert visto == []
     assert len(saida.getvalue().splitlines()) == 1
+
+
+def test_latencia_leva_os_quadros_descartados_como_numero(saida):
+    from custody_watch.perfil import PerfilEstagios
+
+    perfil = PerfilEstagios()
+    perfil.descarta(4)
+    perfil.fim_de_quadro()
+    log.emite("latencia", **perfil.snapshot())
+
+    (linha,) = _linhas(saida)
+    assert linha["quadros_descartados_total"] == 4
+    assert linha["quadros_descartados_janela"] == 4

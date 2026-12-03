@@ -149,3 +149,38 @@ def test_leitura_concorrente_nao_quebra_a_escrita():
     leitor.join(5.0)
     assert erros == []
     assert perfil.snapshot()["janela_quadros"] == 50
+
+
+def test_descartes_somam_no_total_e_a_janela_so_lembra_dos_ultimos_quadros():
+    relogio = Relogio()
+    perfil = PerfilEstagios(janela=3, relogio=relogio)
+    snap = perfil.snapshot()
+    assert snap["quadros_descartados_total"] == 0 and snap["quadros_descartados_janela"] == 0
+
+    perfil.descarta(5)
+    _quadro(perfil, relogio)
+    for _ in range(3):
+        _quadro(perfil, relogio)
+
+    snap = perfil.snapshot()
+    assert snap["quadros_descartados_total"] == 5
+    assert snap["quadros_descartados_janela"] == 0  # o quadro com perdas saiu da janela de 3
+
+    perfil.descarta(2)
+    perfil.descarta(1)
+    _quadro(perfil, relogio)
+    snap = perfil.snapshot()
+    assert snap["quadros_descartados_total"] == 8
+    assert snap["quadros_descartados_janela"] == 3
+
+
+@pytest.mark.parametrize("n", [-1, 1.5, "2", True, None])
+def test_descartes_invalidos_sao_recusados_sem_alterar_a_contagem(n):
+    perfil = PerfilEstagios()
+    with pytest.raises(ValueError):
+        perfil.descarta(n)
+    assert perfil.snapshot()["quadros_descartados_total"] == 0
+
+
+def test_perfil_nulo_aceita_descarte_sem_guardar():
+    PERFIL_NULO.descarta(3)

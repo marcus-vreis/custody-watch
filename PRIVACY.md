@@ -39,7 +39,7 @@ does not write them (README, "Incremental journal and retention").
 | Event journal (`.jsonl` parts) | Only with `--journal-dir` | Event records: numeric track and bag IDs, timestamps, evidence numbers, operator-pointing marks. No frames, appearance descriptors, camera URLs or personal paths. Clocks are local, not UTC. |
 | Terminal bag archive (SQLite) | Only with `--archive-terminal-bags`, which requires `--journal-dir` | Snapshots of bags in a terminal state, plus track aliases; one new file per segment. |
 | Purge marker and log (`retention.json`, `retention-log.jsonl`) | Only when the optional purge runs | Where each session resumes after removed parts; counts, ranges, bytes and session IDs per run. No event content, track, bag or segment IDs. |
-| Operational log (JSON lines on stderr) | Only with `serve.py --log-json` | Events `inicio`, `latencia`, `fim`. Numbers only: per-stage latency, effective FPS, window sizes, booleans. Source URL, paths, frames, boxes, track/bag/person IDs and free text are never written; the formatter drops any non-numeric field and any event outside that list (`src/custody_watch/log_estruturado.py`, `tests/test_log_estruturado.py`). Where stderr goes is the deployer's decision. |
+| Operational log (JSON lines on stderr) | Only with `serve.py --log-json` | Events `inicio`, `latencia`, `fim`. Numbers only: per-stage latency, effective FPS, dropped-frame counts, window sizes, booleans. Source URL, paths, frames, boxes, track/bag/person IDs and free text are never written; the formatter drops any non-numeric field and any event outside that list (`src/custody_watch/log_estruturado.py`, `tests/test_log_estruturado.py`). Where stderr goes is the deployer's decision. |
 | Annotated GIF clips | When `review.py` / `build_report.py` run | Written under a `clipes/` folder. They are cut from the video, so they contain whatever the footage shows. |
 | Review page (HTML) | When the report scripts run | Embeds the selected clips as base64. Size budget defaults to 15,000,000 bytes. |
 
@@ -105,7 +105,7 @@ not supported.
 
 ## Latency metrics
 
-The live screen keeps, in memory, the durations of the last 300 frames per processing stage (detector, session, screen publishing) and the times when frames finished. `GET /metricas` serves their summary (median, p95, max, effective FPS) as numbers only. It sits behind the access token like `/estado`; `/healthz` stays minimal. Nothing is written to disk by this feature; the optional log above is the only way it leaves the process.
+The live screen keeps, in memory, the durations of the last 300 frames per processing stage (detector, session, screen publishing), the times when frames finished, and how many frames the camera dropped because the detector was busy (a count). `GET /metricas` serves their summary (median, p95, max, effective FPS) as numbers only. It sits behind the access token like `/estado`; `/healthz` stays minimal. Nothing is written to disk by this feature; the optional log above is the only way it leaves the process.
 
 ## Network exposure
 
