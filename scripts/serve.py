@@ -53,8 +53,10 @@ from custody_watch.config import Config, load_config
 from custody_watch.event_journal import JournalWriter
 from custody_watch.events import EventLog
 from custody_watch.live_recovery import LiveRecovery, RecoveryPolicy
+from custody_watch.log_estruturado import desliga, emite, liga
 from custody_watch.orchestrator import LiveSession
 from custody_watch.painel import Painel
+from custody_watch.perfil import PerfilEstagios
 from custody_watch.servidor import (
     HOST_PADRAO,
     PORTA_PADRAO,
@@ -179,6 +181,18 @@ def _argumentos() -> argparse.Namespace:
         type=_positive_int,
         default=1000,
         help="máximo de eventos recentes em RAM; não apaga o journal",
+    )
+    parser.add_argument(
+        "--log-json",
+        action="store_true",
+        help="log operacional em JSON por linha no stderr (início, latência, fim); "
+        "só números, sem imagem nem identificador",
+    )
+    parser.add_argument(
+        "--log-cada",
+        type=_positive_timeout,
+        default=30.0,
+        help="segundos entre linhas de latência do --log-json",
     )
     parser.add_argument(
         "--reconnect-attempts",
@@ -351,6 +365,22 @@ def _relata_fim(sessao: LiveSession, camera: CameraAoVivo | None) -> None:
     sys.stdout.flush()
 
 
+def _log_operacional(
+    args: argparse.Namespace, perfil: PerfilEstagios, parar: threading.Event, ao_vivo: bool
+):
+    """Liga o log JSON e a linha periódica de latência. Só números: a fonte,
+    os quadros e as pessoas não passam por aqui."""
+    handler = liga()
+    emite("inicio", ao_vivo=ao_vivo, reconexao=getattr(args, "reconnect_attempts", 0) > 0)
+
+    def periodico() -> None:
+        while not parar.wait(args.log_cada):
+            emite("latencia", **perfil.snapshot())
+
+    threading.Thread(target=periodico, daemon=True, name="log-latencia").start()
+    return handler
+
+
 def main() -> int:
     args = _argumentos()
     parar = threading.Event()
@@ -364,7 +394,9 @@ def main() -> int:
         config = load_config(args.config) if args.config else Config()
         plane = plane_from(args.calibration, args.metres_per_pixel)
         sessao, journal = _session(args, plane, config)
+        perfil = PerfilEstagios()
         painel = Painel(
+            perfil=perfil,
             source_health=health,
             journal_status=lambda: _journal_status(
                 journal, recovery.session if recovery and recovery.session else sessao
@@ -412,6 +444,9 @@ def main() -> int:
 
     threading.Thread(target=servidor.serve_forever, daemon=True, name="servidor").start()
     _anuncia(args, servidor, ao_vivo=ao_vivo)
+    log = (
+        _log_operacional(args, perfil, parar, ao_vivo) if getattr(args, "log_json", False) else None
+    )
 
     try:
         if recovery is not None:
@@ -458,6 +493,9 @@ def main() -> int:
             if not camera.wait_closed(1.0):
                 print("liberação da captura não confirmada", file=sys.stderr)
         health.finish("stopped", "user_stop")
+        if log is not None:
+            emite("fim", **perfil.snapshot())
+            desliga(log)
         try:
             servidor.encerra()
         finally:

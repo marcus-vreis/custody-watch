@@ -28,6 +28,7 @@ import numpy as np
 from .calibration import uniform_scale_warning
 from .orchestrator import LiveSession
 from .painel import Painel, desenha, estado
+from .perfil import PERFIL_NULO
 from .source_health import SourceHealth
 from .tracking import TrackedDetection
 from .types import PERSON_CLASS
@@ -90,6 +91,7 @@ def processa(
 
     if source_health is not None and source_health.kind == "live" and capture_time is None:
         raise ValueError("fonte live exige capture_time do leitor de câmera")
+    perfil = painel.perfil if painel.perfil is not None else PERFIL_NULO
     completed = False
     try:
         for t, imagem in quadros:
@@ -100,8 +102,10 @@ def processa(
                 received_at = (
                     capture_time(t) if capture_time is not None else source_health.received(t)
                 )
-            tracked = detecta(imagem)
-            sessao.feed(t, tracked)
+            with perfil.medir("detecta"):
+                tracked = detecta(imagem)
+            with perfil.medir("sessao"):
+                sessao.feed(t, tracked)
 
             if escala_uniforme and len(alturas) < AMOSTRA_MAX_ESCALA:
                 alturas.extend(d.bbox[3] - d.bbox[1] for d in tracked if d.cls == PERSON_CLASS)
@@ -112,11 +116,13 @@ def processa(
                     aviso = uniform_scale_warning(alturas)
                     avisos = [aviso] if aviso else []
 
-            atual = estado(sessao)
-            atual["avisos"] = list(avisos)
-            if scope is not None:
-                atual.update(scope)
-            painel.atualiza(desenha(imagem, tracked, sessao), atual)
+            with perfil.medir("painel"):
+                atual = estado(sessao)
+                atual["avisos"] = list(avisos)
+                if scope is not None:
+                    atual.update(scope)
+                painel.atualiza(desenha(imagem, tracked, sessao), atual)
+            perfil.fim_de_quadro()
             if source_health is not None:
                 source_health.processed(t, received_at=received_at)
             if on_processed is not None:

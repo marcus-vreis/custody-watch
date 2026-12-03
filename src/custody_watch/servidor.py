@@ -296,6 +296,13 @@ class _Atendente(BaseHTTPRequestHandler):
         elif rota == "/estado":
             corpo = json.dumps(painel.estado(), ensure_ascii=False).encode("utf-8")
             self._envia(200, "application/json; charset=utf-8", corpo)
+        elif rota == "/metricas":
+            # Só números de latência e FPS; exige o token como /estado.
+            metricas = painel.metricas()
+            if metricas is None:
+                self._envia(404, "text/plain; charset=utf-8", "não existe".encode())
+            else:
+                self._envia(200, TIPO_JSON + "; charset=utf-8", json.dumps(metricas).encode())
         elif rota == "/quadro.jpg":
             segment = parse_qs(urlsplit(self.path).query).get("segment_id", [None])[0]
             jpeg = painel.jpeg(segment)

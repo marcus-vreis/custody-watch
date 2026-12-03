@@ -151,6 +151,8 @@ and open `http://localhost:8765`. A file is processed without loss, on its own c
 
 `GET /healthz` is a liveness probe for monitoring: it answers `200` with `{"status":"ok"}` when the process is serving, passes the same `Host` check as the other routes, and exposes no video, people, bags, configuration or source state (use `/estado` for the source). The replay laboratory answers the same route.
 
+`GET /metricas` (live screen only, behind the token like `/estado`) returns per-stage latency (detector, session, screen publishing; median, p95, max over the last 300 frames) and the effective FPS, as numbers only. `serve.py --log-json` additionally writes `inicio`, `latencia` and `fim` as JSON lines on stderr (every `--log-cada` seconds, default 30); it is off by default and never writes frames, boxes, IDs or the source URL (`PRIVACY.md`).
+
 The screen separates **server connected** from **receiving images**. Its source
 banner distinguishes initialization, fresh reception, no recent frames,
 interrupted capture, completed file and requested shutdown. The last image

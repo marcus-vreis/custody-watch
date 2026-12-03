@@ -76,7 +76,7 @@ def _json(carga: dict) -> bytes:
     return json.dumps(carga).encode("utf-8")
 
 
-ROTAS_LEITURA = ["/", "/estado", "/quadro.jpg", "/rota-que-nao-existe"]
+ROTAS_LEITURA = ["/", "/estado", "/metricas", "/quadro.jpg", "/rota-que-nao-existe"]
 
 
 # --- sem token: o loopback de hoje -----------------------------------------
