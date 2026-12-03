@@ -52,6 +52,29 @@ def _git(*args):
     return subprocess.check_output(["git", "-C", str(root), *args], text=True).strip()
 
 
+def _public_command(argv):
+    """Comando sem caminho local: script e --output relativos ao repo, o resto fica fora."""
+    root = Path(__file__).resolve().parents[1]
+
+    def public(value):
+        try:
+            return Path(value).resolve().relative_to(root).as_posix()
+        except ValueError:
+            return "<fora-do-repo>"
+
+    out = ["python", public(argv[0])]
+    previous = ""
+    for arg in argv[1:]:
+        name, equals, value = arg.partition("=")
+        if previous == "--output":
+            arg = public(arg)
+        elif equals and name == "--output":
+            arg = f"{name}={public(value)}"
+        out.append(arg)
+        previous = arg
+    return out
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True, help="diretório novo")
@@ -105,7 +128,7 @@ def main():
         "started_utc": datetime.now(UTC).isoformat(),
         "revision": _git("rev-parse", "HEAD"),
         "dirty": bool(_git("status", "--porcelain")),
-        "command": [sys.executable, *sys.argv],
+        "command": _public_command(sys.argv),
         "environment": environment,
         "seed": args.seed,
         "step_s": 0.2,
