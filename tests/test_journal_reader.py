@@ -1,11 +1,13 @@
 """Contrato de leitura estrita e recuperação limitada do journal."""
 
+import inspect
 import json
 import warnings
 from pathlib import Path
 
 import pytest
 
+from custody_watch import journal_reader
 from custody_watch.events import Event, EventKind
 from custody_watch.journal_reader import JournalFormatError, iter_journal
 
@@ -267,3 +269,264 @@ def test_leitura_incremental_nao_materializa_arquivos(tmp_path, monkeypatch):
     reader = iter_journal(tmp_path)
     assert next(reader) == records[0]
     assert list(reader) == records[1:]
+
+
+# Caracterização do leitor: fixa mensagens, ordem e efeitos observáveis antes de refatorar.
+
+
+def write_marker(directory, first_part, first_sequence, open_segment):
+    marker = {
+        "schema_version": 1,
+        "first_part": first_part,
+        "first_sequence": first_sequence,
+        "open_segment": open_segment,
+    }
+    (directory / "retention.json").write_text(json.dumps(marker), encoding="utf-8")
+
+
+def read_until_error(reader):
+    collected = []
+    with pytest.raises(JournalFormatError) as raised:
+        for record in reader:
+            collected.append(record)
+    return collected, raised.value
+
+
+@pytest.mark.parametrize(
+    "records,message",
+    [
+        ([envelope(), envelope(0, "event")], "000000.jsonl:2: sequence esperada: 1"),
+        ([envelope(), envelope(2, "event")], "000000.jsonl:2: sequence esperada: 1"),
+        ([envelope(1)], "000000.jsonl:1: sequence esperada: 0"),
+        (
+            [envelope(), envelope(1, "event", session_id="different")],
+            "000000.jsonl:2: session_id divergente",
+        ),
+        ([envelope(0, "event")], "000000.jsonl:1: registro sem segment_start compatível"),
+        (
+            [envelope(), envelope(1, "segment_end"), envelope(2, "event")],
+            "000000.jsonl:3: registro sem segment_start compatível",
+        ),
+        (
+            [envelope(), envelope(1, "segment_end"), envelope(2)],
+            "000000.jsonl:3: segment_id reutilizado",
+        ),
+        (
+            [envelope(), envelope(1, segment_id="other")],
+            "000000.jsonl:2: segment_start antes do fechamento anterior",
+        ),
+        (
+            [envelope(), envelope(1, "event", segment_id="other")],
+            "000000.jsonl:2: registro sem segment_start compatível",
+        ),
+        (
+            [envelope(), envelope(1, "segment_end", segment_id="other")],
+            "000000.jsonl:2: registro sem segment_start compatível",
+        ),
+    ],
+)
+def test_caracteriza_mensagem_e_prefixo_entregue_antes_do_erro_de_estado(
+    tmp_path, records, message
+):
+    write_part(tmp_path, 0, records)
+    collected, error = read_until_error(iter_journal(tmp_path))
+    assert str(error) == message
+    assert type(error.__cause__) is ValueError
+    line = int(message.split(":")[1])
+    assert collected == records[: line - 1]
+
+
+def test_caracteriza_erro_de_decodificacao_encadeia_causa(tmp_path):
+    write_part(tmp_path, 0, [envelope()], tail=b"\xff\n")
+    collected, error = read_until_error(iter_journal(tmp_path))
+    assert collected == [envelope()]
+    assert str(error).startswith("000000.jsonl:2: ")
+    assert isinstance(error.__cause__, UnicodeError)
+
+
+def test_caracteriza_json_profundo_vira_erro_de_formato(tmp_path):
+    depth = 200_000
+    (tmp_path / "000000.jsonl").write_bytes(b"[" * depth + b"]" * depth + b"\n")
+    _, error = read_until_error(iter_journal(tmp_path))
+    assert str(error).startswith("000000.jsonl:1: ")
+    assert isinstance(error.__cause__, RecursionError)
+
+
+@pytest.mark.parametrize(
+    "names,message",
+    [
+        (["000000.jsonl", "000002.jsonl"], "000002.jsonl: parte ausente: 000001.jsonl"),
+        (["000001.jsonl"], "000001.jsonl: parte ausente: 000000.jsonl"),
+        (["000000.JSONL"], "000000.JSONL: nome de parte inválido"),
+        (["0000000.jsonl"], "0000000.jsonl: nome de parte inválido"),
+        (["000000.jsonl", "000002.jsonl", "x.jsonl"], "x.jsonl: nome de parte inválido"),
+    ],
+)
+def test_caracteriza_mensagens_de_partes(tmp_path, names, message):
+    for name in names:
+        (tmp_path / name).write_bytes(b"")
+    _, error = read_until_error(iter_journal(tmp_path))
+    assert str(error) == message
+    assert error.__cause__ is None
+
+
+def test_caracteriza_diretorio_sem_partes(tmp_path):
+    (tmp_path / "README.txt").write_text("nota", encoding="utf-8")
+    _, error = read_until_error(iter_journal(tmp_path))
+    assert str(error) == f"{tmp_path}: nenhuma parte do journal encontrada"
+
+
+def test_caracteriza_erros_so_aparecem_ao_iterar(tmp_path):
+    missing = iter_journal(tmp_path / "nao_existe")
+    empty = iter_journal(tmp_path)
+    with pytest.raises(FileNotFoundError):
+        next(missing)
+    with pytest.raises(JournalFormatError, match="nenhuma parte"):
+        next(empty)
+
+
+def test_caracteriza_parte_unica_vazia(tmp_path):
+    write_part(tmp_path, 0, [])
+    diagnostics = []
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert list(iter_journal(tmp_path, diagnostics=diagnostics)) == []
+        assert list(iter_journal(tmp_path)) == []
+    assert diagnostics == []
+
+
+def test_caracteriza_segmento_aberto_cita_ultima_linha_lida(tmp_path):
+    records = [envelope(), envelope(1, "event")]
+    write_part(tmp_path, 0, records)
+    diagnostics = []
+    assert list(iter_journal(tmp_path, diagnostics=diagnostics)) == records
+    assert diagnostics == ["000000.jsonl:2: segmento incompleto: segment_0"]
+
+
+def test_caracteriza_ultima_parte_vazia_mantem_local_da_parte_anterior(tmp_path):
+    write_part(tmp_path, 0, [envelope()])
+    write_part(tmp_path, 1, [])
+    diagnostics = []
+    assert list(iter_journal(tmp_path, diagnostics=diagnostics)) == [envelope()]
+    assert diagnostics == ["000000.jsonl:1: segmento incompleto: segment_0"]
+
+
+def test_caracteriza_ordem_dos_diagnosticos_com_fragmento_e_segmento_aberto(tmp_path):
+    records = [envelope(), envelope(1, "event")]
+    write_part(tmp_path, 0, records, tail=b'{"x"')
+    diagnostics = []
+    assert list(iter_journal(tmp_path, diagnostics=diagnostics)) == records
+    assert diagnostics == [
+        "000000.jsonl:3: fragmento final sem LF ignorado",
+        "000000.jsonl:3: segmento incompleto: segment_0",
+    ]
+
+
+def test_caracteriza_linha_incompleta_sem_recuperacao(tmp_path):
+    write_part(tmp_path, 0, [envelope()], tail=b"{}")
+    collected, error = read_until_error(iter_journal(tmp_path, recover_truncated_tail=False))
+    assert collected == [envelope()]
+    assert str(error) == "000000.jsonl:2: linha incompleta sem LF"
+    assert error.__cause__ is None
+
+
+def test_caracteriza_segmento_aberto_sem_coletor_nao_avisa(tmp_path):
+    records = [envelope(), envelope(1, "event")]
+    write_part(tmp_path, 0, records)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert list(iter_journal(tmp_path)) == records
+
+
+def test_caracteriza_warning_de_fragmento_atribuido_a_iter_journal(tmp_path):
+    write_part(tmp_path, 0, [envelope(), envelope(1, "segment_end")], tail=b"{")
+    with pytest.warns(UserWarning) as recovered:
+        list(iter_journal(tmp_path))
+    [warning] = recovered
+    lines, start = inspect.getsourcelines(iter_journal)
+    assert warning.filename == journal_reader.__file__
+    assert start <= warning.lineno < start + len(lines)
+
+
+def test_caracteriza_partes_sao_capturadas_no_inicio(tmp_path):
+    write_part(tmp_path, 0, [envelope(), envelope(1, "segment_end")])
+    reader = iter_journal(tmp_path)
+    assert next(reader) == envelope()
+    write_part(tmp_path, 1, [envelope(2, segment_id="segment_1")])
+    assert list(reader) == [envelope(1, "segment_end")]
+
+
+def test_caracteriza_prefixo_expurgado_com_sobra_e_segmento_aberto(tmp_path):
+    (tmp_path / "000000.jsonl").write_bytes(b"lixo que nao e lido\n")
+    records = [envelope(2, "event"), envelope(3, "segment_end")]
+    write_part(tmp_path, 1, records, tail=b"{")
+    write_marker(tmp_path, 1, 2, "segment_0")
+    diagnostics = []
+    assert list(iter_journal(tmp_path, diagnostics=diagnostics)) == records
+    assert diagnostics == [
+        "prefixo expurgado: partes 0-0, sequências 0-1",
+        "1 parte(s) expurgada(s) aguardando remoção",
+        "000001.jsonl:3: fragmento final sem LF ignorado",
+    ]
+
+
+def test_caracteriza_prefixo_sem_sobra_e_sessao_livre_na_primeira_linha(tmp_path):
+    records = [envelope(5, session_id="outra"), envelope(6, "segment_end", session_id="outra")]
+    write_part(tmp_path, 2, records)
+    write_marker(tmp_path, 2, 5, None)
+    diagnostics = []
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert list(iter_journal(tmp_path, diagnostics=diagnostics)) == records
+        assert list(iter_journal(tmp_path)) == records
+    assert diagnostics == ["prefixo expurgado: partes 0-1, sequências 0-4"]
+
+
+def test_caracteriza_prefixo_sem_linhas_reporta_segmento_aberto_na_parte(tmp_path):
+    write_part(tmp_path, 1, [])
+    write_marker(tmp_path, 1, 3, "segment_0")
+    diagnostics = []
+    assert list(iter_journal(tmp_path, diagnostics=diagnostics)) == []
+    assert diagnostics == [
+        "prefixo expurgado: partes 0-0, sequências 0-2",
+        "000001.jsonl: segmento incompleto: segment_0",
+    ]
+
+
+@pytest.mark.parametrize(
+    "open_segment,records,message",
+    [
+        (
+            "segment_0",
+            [envelope(2, "segment_end"), envelope(3)],
+            "000001.jsonl:2: segment_id reutilizado",
+        ),
+        (
+            "segment_0",
+            [envelope(2, segment_id="segment_1")],
+            "000001.jsonl:1: segment_start antes do fechamento anterior",
+        ),
+        (None, [envelope(2, "event")], "000001.jsonl:1: registro sem segment_start compatível"),
+        ("segment_0", [envelope(1, "event")], "000001.jsonl:1: sequence esperada: 2"),
+    ],
+)
+def test_caracteriza_estado_retomado_do_prefixo(tmp_path, open_segment, records, message):
+    write_part(tmp_path, 1, records)
+    write_marker(tmp_path, 1, 2, open_segment)
+    _, error = read_until_error(iter_journal(tmp_path, diagnostics=[]))
+    assert str(error) == message
+
+
+@pytest.mark.parametrize(
+    "numbers,message",
+    [
+        ([0, 1], "nenhuma parte do journal encontrada"),
+        ([3], "000003.jsonl: parte ausente: 000002.jsonl"),
+    ],
+)
+def test_caracteriza_partes_com_prefixo(tmp_path, numbers, message):
+    for number in numbers:
+        write_part(tmp_path, number, [])
+    write_marker(tmp_path, 2, 4, None)
+    _, error = read_until_error(iter_journal(tmp_path, diagnostics=[]))
+    assert str(error).endswith(message)
