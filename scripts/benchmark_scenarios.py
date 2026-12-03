@@ -91,7 +91,7 @@ VARIANTS = (SYSTEM, BASELINE, BASELINE_MEAN)
 """Quem é pontuado em cada execução, sobre o mesmo fluxo de quadros."""
 ABLATIONS: dict[str, Ablation] = {a.value: a for a in Ablation}
 """Variantes do sistema com uma regra desligada (só com `--ablacao`)."""
-ABLATED_PRINCIPLE = {"sem_p1": "P1", "sem_p2": "P2", "sem_p3": "P3"}
+ABLATED_PRINCIPLE = {a.value: a.principle() for a in Ablation}
 ABLATION_NOTE = (
     "cada variante desliga exatamente uma regra, só neste script (custody_watch.ablation); "
     "mesmas seeds, cenários, ruído e métrica do sistema completo; a queda é sistema menos "
@@ -103,7 +103,12 @@ ABLATION_RULES = {
     "âncora ocluída e sem troca de id por posição; vale o id do track",
     "sem_p3": "onde o sistema declararia AMBIGUA entre candidatos, escolhe um (a âncora ou a "
     "pessoa mais próxima; no timeout de oclusão, o menor id) e decide; sem candidato nenhum "
-    "a abstenção fica",
+    "a abstenção fica; bagagem que se move sem ninguém a owner_search_radius_m conta como "
+    "tendo candidato, a pessoa mais próxima",
+    "sem_p3_menor_id": "como sem_p3, mas o palpite é sempre o menor id (de bagagem ou de track)",
+    "sem_p3_maior_id": "como sem_p3, mas o palpite é sempre o maior id (de bagagem ou de track)",
+    "sem_p3_no_raio": "como sem_p3, mas bagagem que se move sem ninguém a "
+    "owner_search_radius_m continua AMBIGUA, como no sistema completo",
 }
 
 
@@ -495,7 +500,7 @@ def _ablation_summary(rows: Sequence[dict[str, Any]]) -> list[str]:
             continue
         ic = "sem IC" if r["ic_inf"] is None else f"[{r['ic_inf']:+.3f}, {r['ic_sup']:+.3f}]"
         lines.append(
-            f"  {r['variante']:7s} {r['principio']:5s} {r['fps']:>4g} fps {r['ruido']:9s} "
+            f"  {r['variante']:15s} {r['principio']:5s} {r['fps']:>4g} fps {r['ruido']:9s} "
             f"n={r['n_seeds']:<2d} sistema {r['taxa_sistema']:.3f} variante "
             f"{r['taxa_variante']:.3f} queda {r['queda_media']:+.3f} {ic}"
         )
