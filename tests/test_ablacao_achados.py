@@ -56,8 +56,9 @@ def _eventos(resultado):
 # --- achado 1: sem_p1 sob ruído forte -----------------------------------------
 
 
+@pytest.mark.parametrize("fps", [3.0, 10.0, 25.0])
 @pytest.mark.parametrize("nome", VINCULO_FRACO)
-def test_sob_ruido_forte_o_vinculo_fraco_nunca_se_forma_e_sem_p1_e_identica(nome):
+def test_sob_ruido_forte_o_vinculo_fraco_nunca_se_forma_e_sem_p1_e_identica(nome, fps):
     """Queda 0 em todas as seeds não é P1 sem efeito: é a variante igual ao sistema.
 
     `NO_P1` só troca o vínculo que `_maybe_weak_bond` concede. Sob `forte`, o
@@ -67,8 +68,8 @@ def test_sob_ruido_forte_o_vinculo_fraco_nunca_se_forma_e_sem_p1_e_identica(nome
     scn = CENARIOS[nome]
     ruido = benchmark.NOISE_LEVELS["forte"]
     for seed in SEEDS:
-        cheio = _sessao(scn, 10.0, ruido, seed)
-        sem_p1 = _sessao(scn, 10.0, ruido, seed, frozenset({Ablation.NO_P1}))
+        cheio = _sessao(scn, fps, ruido, seed)
+        sem_p1 = _sessao(scn, fps, ruido, seed, frozenset({Ablation.NO_P1}))
         assert not _formou_vinculo_fraco(cheio), seed
         assert _eventos(sem_p1) == _eventos(cheio), seed
 
