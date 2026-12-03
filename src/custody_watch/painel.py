@@ -22,6 +22,7 @@ import numpy as np
 
 from .events import EventKind
 from .orchestrator import LiveSession
+from .perfil import PerfilEstagios
 from .source_health import SourceHealth
 from .tracking import TrackedDetection
 from .types import FlagLevel
@@ -193,8 +194,14 @@ class Painel:
     """O último quadro e o último estado, trocados entre duas threads."""
 
     def __init__(
-        self, source_health: SourceHealth | None = None, journal_status=None, recovery_status=None
+        self,
+        source_health: SourceHealth | None = None,
+        journal_status=None,
+        recovery_status=None,
+        perfil: PerfilEstagios | None = None,
     ) -> None:
+        self.perfil = perfil
+        """Latência por estágio do laço que alimenta este painel; `None` desliga."""
         self._trava = threading.Lock()
         self._source_health = source_health
         self._journal_status = journal_status
@@ -227,6 +234,10 @@ class Painel:
             if segment_id is not None and self._estado.get("segment_id") != segment_id:
                 return None
             return self._jpeg
+
+    def metricas(self) -> dict[str, Any] | None:
+        """Latência por estágio e FPS efetivo (só números), ou None sem perfil."""
+        return self.perfil.snapshot() if self.perfil is not None else None
 
     def estado(self) -> dict[str, Any]:
         with self._trava:

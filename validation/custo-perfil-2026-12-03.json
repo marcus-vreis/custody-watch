@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "modo": "sintetico_cpu",
+  "alcance": "Custo absoluto da instrumentação por quadro, medido em CPU com quadros sintéticos pretos e detector falso sem caixas. Não mede detector, FPS de câmera nem desempenho em cena real.",
+  "gerado_utc": "2026-12-03T10:46:58.205605+00:00",
+  "comando": [
+    "python",
+    "scripts/custo_perfil.py",
+    "--quadros",
+    "600",
+    "--rodadas",
+    "7",
+    "--largura",
+    "640",
+    "--altura",
+    "360",
+    "--output",
+    "validation/custo-perfil-2026-12-03.json"
+  ],
+  "commit": {
+    "sha": "c0f2cc327b91faa816e82a63b273267dbc162064",
+    "sujo": false
+  },
+  "ambiente": {
+    "python": "3.13.16",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "processor": "AMD64 Family 26 Model 68 Stepping 0, AuthenticAMD",
+    "numpy": "2.5.2",
+    "opencv": "5.0.0.93"
+  },
+  "parametros": {
+    "quadros_por_rodada": 600,
+    "rodadas": 7,
+    "resolucao": [
+      640,
+      360
+    ],
+    "janela_quadros": 300
+  },
+  "resultados": {
+    "laco_sem_perfil": {
+      "mediana_ms": 0.2467,
+      "min_ms": 0.2399,
+      "max_ms": 0.261
+    },
+    "laco_com_perfil": {
+      "mediana_ms": 0.2426,
+      "min_ms": 0.2419,
+      "max_ms": 0.2707
+    },
+    "acrescimo_por_quadro": {
+      "mediana_ms": -0.0015,
+      "min_ms": -0.0159,
+      "max_ms": 0.023
+    },
+    "so_instrumentacao_por_quadro_us": 1.541,
+    "snapshot_us": 15.624
+  }
+}

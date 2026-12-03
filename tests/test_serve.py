@@ -279,3 +279,50 @@ def test_main_fecha_segmento_de_arquivo_e_journal_sem_gpu(tmp_path, monkeypatch)
     records = list(iter_journal(directory))
     assert [record["kind"] for record in records] == ["segment_start", "segment_end"]
     assert records[-1]["payload"]["reason"] == "end_of_file"
+
+
+def test_log_json_e_opt_in_e_log_cada_valida(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["serve.py", "0"])
+    padrao = serve._argumentos()
+    assert padrao.log_json is False and padrao.log_cada == 30.0
+
+    monkeypatch.setattr(sys, "argv", ["serve.py", "0", "--log-json", "--log-cada", "5"])
+    ligado = serve._argumentos()
+    assert ligado.log_json is True and ligado.log_cada == 5.0
+
+    monkeypatch.setattr(sys, "argv", ["serve.py", "0", "--log-cada", "0"])
+    with pytest.raises(SystemExit) as erro:
+        serve._argumentos()
+    assert erro.value.code == 2
+
+
+def test_log_operacional_emite_inicio_latencia_e_so_numeros(monkeypatch):
+    import io
+    import json
+
+    from custody_watch import log_estruturado
+    from custody_watch.perfil import PerfilEstagios
+
+    saida = io.StringIO()
+    monkeypatch.setattr(serve, "liga", lambda: log_estruturado.liga(saida))
+    fonte = "rtsp://usuario:senha@10.0.0.5/cam"
+    monkeypatch.setattr(sys, "argv", ["serve.py", fonte, "--log-cada", "0.01"])
+    args = serve._argumentos()
+    perfil = PerfilEstagios()
+    with perfil.medir("detecta"):
+        pass
+    perfil.fim_de_quadro()
+    parar = threading.Event()
+
+    handler = serve._log_operacional(args, perfil, parar, ao_vivo=True)
+    for _ in range(200):
+        if "latencia" in saida.getvalue():
+            break
+        parar.wait(0.01)
+    parar.set()
+    log_estruturado.desliga(handler)
+
+    linhas = [json.loads(x) for x in saida.getvalue().splitlines()]
+    assert linhas[0]["evento"] == "inicio" and linhas[0]["ao_vivo"] is True
+    assert any(x["evento"] == "latencia" and x["janela_quadros"] == 1 for x in linhas)
+    assert "rtsp" not in saida.getvalue() and "senha" not in saida.getvalue()

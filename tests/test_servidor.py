@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from custody_watch.painel import Painel
+from custody_watch.perfil import PerfilEstagios
 from custody_watch.servidor import Servidor, contexto_tls
 
 
@@ -381,3 +382,36 @@ def test_pedido_http_0_9_devolve_400_e_o_servidor_continua(no_ar):
     assert resposta.startswith(b"HTTP/1.0 400")
     with _get(base + "/healthz") as seguinte:
         assert seguinte.status == 200
+
+
+def test_metricas_sem_perfil_nao_existe(no_ar):
+    _, _, base = no_ar
+    with pytest.raises(urllib.error.HTTPError) as erro:
+        _get(base + "/metricas")
+    assert erro.value.code == 404
+
+
+def test_metricas_traz_so_numeros_e_nunca_de_cache():
+    perfil = PerfilEstagios()
+    for _ in range(3):
+        with perfil.medir("detecta"):
+            pass
+        perfil.fim_de_quadro()
+    painel = Painel(perfil=perfil)
+    painel.atualiza(np.zeros((24, 32, 3), np.uint8), {"t": 1.0, "fila": [{"pessoa": "p7"}]})
+    servidor = Servidor(painel, "127.0.0.1", 0)
+    thread = threading.Thread(target=servidor.serve_forever, args=(0.05,), daemon=True)
+    thread.start()
+    try:
+        with _get(f"http://127.0.0.1:{servidor.porta}/metricas") as resposta:
+            corpo = json.loads(resposta.read())
+            cache = resposta.headers["Cache-Control"]
+            tipo = resposta.headers["Content-Type"]
+    finally:
+        servidor.encerra()
+        thread.join(5.0)
+
+    assert tipo.startswith("application/json") and cache == "no-store"
+    assert corpo["janela_quadros"] == 3
+    assert set(corpo["estagios"]) == {"detecta", "quadro"}
+    assert "p7" not in json.dumps(corpo)  # nada do estado da tela vaza para as métricas

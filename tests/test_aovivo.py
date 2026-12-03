@@ -12,6 +12,7 @@ from custody_watch.aovivo import CameraAoVivo, CaptureGap, fonte_de, processa, q
 from custody_watch.config import Config
 from custody_watch.orchestrator import LiveSession
 from custody_watch.painel import Painel
+from custody_watch.perfil import PerfilEstagios
 from custody_watch.tracking import TrackedDetection
 from tests.test_occlusion import PLANO, cena_com_furto
 
@@ -204,3 +205,45 @@ def test_arquivo_com_passo_mantem_o_tempo_do_video(tmp_path):
 )
 def test_fonte_de_distingue_camera_de_arquivo(texto, alvo, ao_vivo):
     assert fonte_de(texto) == (alvo, ao_vivo)
+
+
+def test_processa_mede_cada_estagio_por_quadro_quando_ha_perfil():
+    cena = list(cena_com_furto())
+    perfil = PerfilEstagios()
+    painel = Painel(perfil=perfil)
+
+    processa(_quadros_de(cena), _detector_de(cena), LiveSession(PLANO, Config()), painel)
+
+    metricas = painel.metricas()
+    assert metricas["janela_quadros"] == min(len(cena), perfil.janela)
+    for estagio in ("detecta", "sessao", "painel", "quadro"):
+        assert metricas["estagios"][estagio]["n"] == metricas["janela_quadros"]
+        assert metricas["estagios"][estagio]["p95_ms"] >= 0.0
+    assert metricas["fps_efetivo"] > 0
+
+
+def test_detector_lento_aparece_no_estagio_detecta_e_nao_nos_outros():
+    cena = list(cena_com_furto())[:20]
+    proximas = iter([tracked for _, tracked in cena])
+
+    def lento(_imagem):
+        time.sleep(0.01)
+        return next(proximas)
+
+    painel = Painel(perfil=PerfilEstagios())
+    processa(_quadros_de(cena), lento, LiveSession(PLANO, Config()), painel)
+
+    est = painel.metricas()["estagios"]
+    assert est["detecta"]["p50_ms"] >= 9.0
+    assert est["quadro"]["p50_ms"] >= est["detecta"]["p50_ms"]
+
+
+def test_sem_perfil_nada_e_medido_e_a_tela_continua_igual():
+    cena = list(cena_com_furto())
+    painel = Painel()
+
+    processa(_quadros_de(cena), _detector_de(cena), LiveSession(PLANO, Config()), painel)
+
+    assert painel.metricas() is None
+    assert painel.estado()["quadros"] == len(cena)
+    assert "latencia" not in painel.estado() and "perfil" not in painel.estado()
