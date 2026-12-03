@@ -209,6 +209,11 @@ def test_cli_publica_falha_de_orcamento_e_resultado_com_proveniencia(tmp_path):
     summary = json.loads((output / "summary.json").read_text(encoding="utf-8"))
     assert summary["status"] == "budget_exceeded"
     assert "history_identities" in summary["exceeded"]
+    # Repositório público: o resumo versionado não leva caminho local nem o interpretador.
+    assert summary["command"][0] == "python"
+    assert sys.executable not in json.dumps(summary["command"])
+    assert str(tmp_path) not in json.dumps(summary["command"])
+    assert summary["command"][1] == "scripts/soak_session.py"
     assert summary["resources_ok"] is True
     assert len(summary["revision"]) == 40
     assert summary["simulated_s"] == 59.8

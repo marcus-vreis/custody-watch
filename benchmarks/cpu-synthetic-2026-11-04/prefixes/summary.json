@@ -5,7 +5,7 @@
   "revision": "38832f8f07beab111275e73c9f5aebb2453521fe",
   "dirty": true,
   "command": [
-    "C:\\Users\\marcus\\Documents\\custody-watch\\.venv\\Scripts\\python.exe",
+    "python",
     "scripts/soak_session.py",
     "--frames",
     "12800",
@@ -15,7 +15,7 @@
     "7",
     "--profile-memory",
     "--output",
-    "C:\\Users\\marcus\\Documents\\Codex\\2026-11-04\\que-2\\outputs\\soak-prefixos-revisado"
+    "<fora-do-repo>"
   ],
   "environment": {
     "python": "3.13.16 (main, Oct 14 2026, 01:05:56) [MSC v.1944 64 bit (AMD64)]",

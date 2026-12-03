@@ -136,6 +136,19 @@ def test_proveniencia_traz_commit_seeds_runs_e_alcance(tmp_path):
     assert all(h is None for clipe in doc["dataset"]["sha256"].values() for h in clipe.values())
 
 
+def test_proveniencia_grava_data_e_output_relativos_ao_repo(tmp_path):
+    """Caminho absoluto do autor não vai para o JSON versionado (repositório público)."""
+    dentro = envelope.RAIZ / "data" / "caviar-baixado"
+    argv = ["--data", str(dentro), "--output", str(envelope.RAIZ / "validation" / "x.json")]
+    doc = envelope.proveniencia(argv, tmp_path, Config(), (1,), 12)
+    assert doc["comando"][2:] == ["--data", "data/caviar-baixado", "--output", "validation/x.json"]
+    assert str(envelope.RAIZ) not in json.dumps(doc)
+
+    fora = envelope.proveniencia(["--data=" + str(tmp_path)], tmp_path, Config(), (1,), 12)
+    assert fora["comando"][2:] == ["--data=<fora-do-repo>"]
+    assert str(tmp_path) not in json.dumps(fora["comando"])
+
+
 def roda(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run(
         [sys.executable, str(SCRIPT), *args],
