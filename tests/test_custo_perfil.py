@@ -43,3 +43,14 @@ def test_recusa_sobrescrever_e_parametros_invalidos(tmp_path):
     assert roda("--output", str(saida)).returncode == 2
     assert saida.read_text(encoding="utf-8") == "{}"
     assert roda("--quadros", "0", "--output", str(tmp_path / "x.json")).returncode == 2
+
+
+def test_resultado_versionado_tem_proveniencia_e_nada_local():
+    arquivo = SCRIPT.parents[1] / "validation" / "custo-perfil-2026-12-03.json"
+    bruto = arquivo.read_text(encoding="utf-8")
+    doc = json.loads(bruto)
+    assert doc["modo"] == "sintetico_cpu" and "Não mede detector" in doc["alcance"]
+    assert len(doc["commit"]["sha"]) == 40 and doc["commit"]["sujo"] is False
+    assert doc["comando"][0] == "python"
+    assert "Users" not in bruto and "\\\\" not in bruto
+    assert doc["resultados"]["so_instrumentacao_por_quadro_us"] > 0
