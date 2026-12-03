@@ -220,11 +220,17 @@ def test_ablacao_pontua_variantes_sobre_as_mesmas_seeds_e_agrega_a_queda(tmp_pat
     a = json.loads(base.read_text(encoding="utf-8"))
     b = json.loads(abl.read_text(encoding="utf-8"))
     assert b["ablacao"] is True
-    assert set(b["pontuacao"]["ablacao"]["variantes"]) == {"sem_p1", "sem_p2", "sem_p3"}
+    variantes = b["pontuacao"]["ablacao"]["variantes"]
+    palpites_p3 = {"sem_p3", "sem_p3_menor_id", "sem_p3_maior_id", "sem_p3_no_raio"}
+    assert set(variantes) == {"sem_p1", "sem_p2"} | palpites_p3
+    assert {variantes[v]["principio"] for v in palpites_p3} == {"P3"}
     assert b["execucoes"]["por_sistema"] == a["execucoes"]["por_sistema"]
-    assert b["execucoes"]["total"] == 6 * b["execucoes"]["por_sistema"]
+    # sistema + 6 variantes + 2 baselines
+    assert b["execucoes"]["total"] == 9 * b["execucoes"]["por_sistema"]
     run = b["cenarios"][0]["execucoes"][0]
-    assert {"sistema", "sem_p1", "sem_p2", "sem_p3", "baseline", "baseline_dist_media"} <= set(run)
+    assert {"sistema", "sem_p1", "sem_p2", "baseline", "baseline_dist_media"} | palpites_p3 <= set(
+        run
+    )
 
     # Pontuar as variantes não muda o sistema nem as baselines: mesmas execuções, mesmo resultado.
     for who in ("sistema", "baseline", "baseline_dist_media"):

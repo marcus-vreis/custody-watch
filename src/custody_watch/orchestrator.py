@@ -61,7 +61,7 @@ from itertools import combinations
 from typing import NamedTuple
 
 from .ablation import NONE as SEM_ABLACAO
-from .ablation import Ablation
+from .ablation import Ablation, p3_guess
 from .alerts import AlertItem, build_queue
 from .bag_registry import BagRegistry
 from .config import Config
@@ -323,6 +323,8 @@ class _Session:
         self.config = config
         self.ablations = ablations
         """Regras desligadas, só pelo benchmark (`ablation.py`). Vazio em produção."""
+        self.palpite = p3_guess(ablations)
+        """Regra de palpite com P3 desligada (`ablation.py`); `None` com P3 ligada."""
 
         self.events = events if events is not None else EventLog()
         self.flags = FlagStore()
@@ -558,8 +560,8 @@ class _Session:
             return None
 
         if len(candidatas) > 1:
-            if Ablation.NO_P3 in self.ablations:
-                return self._readota(observation, self._mais_proxima(observation, candidatas))
+            if self.palpite is not None:
+                return self._readota(observation, self._palpite_bagagem(observation, candidatas))
             self.registry.mark_ambiguous_candidates(
                 [bag.bag_id for bag in candidatas], t=self.t, events=self.events
             )
@@ -567,10 +569,21 @@ class _Session:
 
         return self._readota(observation, candidatas[0])
 
-    @staticmethod
-    def _mais_proxima(observation: Observation, candidatas: list[Bag]) -> Bag:
-        """Palpite da ablação de P3: a âncora mais próxima da observação."""
+    def _palpite_bagagem(self, observation: Observation, candidatas: list[Bag]) -> Bag:
+        """Palpite da ablação de P3 entre âncoras: a regra em `self.palpite`."""
+        if self.palpite is Ablation.NO_P3_LOWEST_ID:
+            return min(candidatas, key=lambda bag: bag.bag_id)
+        if self.palpite is Ablation.NO_P3_HIGHEST_ID:
+            return max(candidatas, key=lambda bag: bag.bag_id)
         return min(candidatas, key=lambda bag: bag.anchor.distance_to(observation.position))
+
+    def _palpite_pessoa(self, padrao: int, candidatos: set[int]) -> int:
+        """Palpite da ablação de P3 entre pessoas; `padrao` é o de `NO_P3`."""
+        if self.palpite is Ablation.NO_P3_LOWEST_ID:
+            return min(candidatos)
+        if self.palpite is Ablation.NO_P3_HIGHEST_ID:
+            return max(candidatos)
+        return padrao
 
     def _readota(self, observation: Observation, bag: Bag, anterior: Bag | None = None) -> Bag:
         """Faz o track responder por `bag` e registra a religação.
@@ -655,8 +668,8 @@ class _Session:
             return known
 
         if len(candidatas) > 1:
-            if Ablation.NO_P3 in self.ablations:
-                escolhida = self._mais_proxima(observation, candidatas)
+            if self.palpite is not None:
+                escolhida = self._palpite_bagagem(observation, candidatas)
                 if escolhida.bag_id == known.bag_id:
                     return known
                 return self._readota(observation, escolhida, anterior=known)
@@ -748,7 +761,9 @@ class _Session:
         if not cobre(self.t - bag.moved_since, self.config.custody.carry_confirm_s):
             return True
 
-        palpite = Ablation.NO_P3 in self.ablations and carrier is not None
+        palpite = self.palpite is not None and carrier is not None
+        if not perto and self.palpite is Ablation.NO_P3_WITHIN_RADIUS:
+            palpite = False  # ninguém no raio: nenhum candidato que o sistema reconheça
         if not perto and not palpite:
             # Bagagem que anda sozinha é mais provavelmente artefato de
             # projeção que bagagem levitando. P3 manda suprimir o alerta — mas
@@ -764,8 +779,11 @@ class _Session:
             self._carry_ambiguous(bag, observation, carrier, empatados)
             return True
 
-        resolve_removal(bag, carrier.track_id, self.parties, t=self.t, events=self.events)
-        flag = flag_for_removal(bag, carrier.track_id, self.t, self.config.flags)
+        levou = carrier.track_id
+        if palpite and len(empatados) > 1:
+            levou = self._palpite_pessoa(carrier.track_id, empatados)
+        resolve_removal(bag, levou, self.parties, t=self.t, events=self.events)
+        flag = flag_for_removal(bag, levou, self.t, self.config.flags)
         if flag is not None:
             self.flags.add(flag)
         return True
@@ -1151,7 +1169,7 @@ class _Session:
         ainda preenchido e `end_occlusion` dispara de novo, emitindo um
         segundo evento sobre um intervalo que este método já resolveu.
         """
-        palpite = Ablation.NO_P3 in self.ablations and bool(bag.occlusion_candidates)
+        palpite = self.palpite is not None and bool(bag.occlusion_candidates)
         if len(bag.occlusion_candidates) != 1 and not palpite:
             bag.state = BagState.AMBIGUA
             self.events.emit(
@@ -1172,8 +1190,9 @@ class _Session:
             bag.occlusion_candidates.clear()
             return
 
-        # Com P3 desligada e vários candidatos, o palpite é o menor track id.
-        carrier = min(bag.occlusion_candidates)
+        # Com P3 desligada e vários candidatos, o palpite é o menor track id
+        # (o maior, com `NO_P3_HIGHEST_ID`). Com um só, min e max são ele.
+        carrier = self._palpite_pessoa(min(bag.occlusion_candidates), bag.occlusion_candidates)
         resolve_removal(bag, carrier, self.parties, t=self.t, events=self.events)
         flag = flag_for_removal(bag, carrier, self.t, self.config.flags)
         if flag is not None:

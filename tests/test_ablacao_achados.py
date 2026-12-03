@@ -2,7 +2,8 @@
 
 1. `sem_p1` sob ruído `forte` tem queda exatamente 0: o interruptor não tem o
    que desligar, porque nesse regime o vínculo fraco nunca se forma.
-2. `sem_p3` depende da regra de palpite (tratado à parte).
+2. `sem_p3` depende da regra de palpite: as variantes `sem_p3_*` fixam cada
+   regra (ver `tests/test_ablation.py` e o resultado de 2026-12-03).
 3. `sem_p2` muda `new_track_between_occluded` (balde P3): a abstenção de P3
    nesse cenário só é alcançada pela pergunta de P2.
 
@@ -104,6 +105,116 @@ def test_o_tremor_de_posicao_sozinho_impede_o_vinculo_e_as_falhas_sozinhas_nao()
 
     assert not any(com_tremor)
     assert all(com_falha)
+
+
+# --- achado 2: o palpite de sem_p3 é uma escolha ------------------------------
+
+PALPITES_P3 = (
+    Ablation.NO_P3,
+    Ablation.NO_P3_LOWEST_ID,
+    Ablation.NO_P3_HIGHEST_ID,
+    Ablation.NO_P3_WITHIN_RADIUS,
+)
+
+
+def test_as_variantes_de_p3_sao_todas_do_principio_p3_e_so_uma_por_vez():
+    assert {Ablation.principle(a) for a in PALPITES_P3} == {"P3"}
+    assert Ablation.principle(Ablation.NO_P1) == "P1"
+    assert Ablation.principle(Ablation.NO_P2) == "P2"
+    with pytest.raises(ValueError, match="palpite"):
+        run_session(
+            CENARIOS["owner_returns"].frames(3.0),
+            identity_plane(),
+            CONFIG,
+            ablations=frozenset({Ablation.NO_P3, Ablation.NO_P3_HIGHEST_ID}),
+        )
+
+
+def _religada(ablation) -> int:
+    """Bagagem que o track novo do meio passa a ser, sob o palpite dado."""
+    scn = CENARIOS["new_track_between_occluded"]
+    r = run_session(scn.frames(10.0), identity_plane(), CONFIG, ablations=frozenset({ablation}))
+    (religacao,) = [e for e in r.events if e.kind is EventKind.TRACK_RELINKED]
+    assert religacao.evidence["from_track"] == 120
+    return religacao.bag
+
+
+def test_cada_regra_de_palpite_escolhe_a_ancora_como_declarado():
+    """O meio fica à mesma distância das duas âncoras na geometria; em ponto
+    flutuante a de 102 sai 1e-16 m mais perto, e é isso que decide a regra
+    `proxima` (a de 2026-12-02). As regras por id escolhem sem depender disso."""
+    assert _religada(Ablation.NO_P3) == 102
+    assert _religada(Ablation.NO_P3_WITHIN_RADIUS) == 102
+    assert _religada(Ablation.NO_P3_LOWEST_ID) == 101
+    assert _religada(Ablation.NO_P3_HIGHEST_ID) == 102
+
+
+def _timeout_com_dois_candidatos(ablation):
+    """Sessão com uma bagagem órfã ocluída além do prazo, com dois candidatos."""
+    from custody_watch.orchestrator import LiveSession
+    from custody_watch.types import Bag, Point
+
+    sessao = LiveSession(identity_plane(), CONFIG, ablations=frozenset({ablation}))
+    interna = sessao._s
+    interna.t = CONFIG.custody.max_occlusion_s + 1.0
+    bag = Bag(bag_id=900, anchor=Point(0.0, 0.0))
+    bag.occluded_since = 0.0
+    bag.occlusion_candidates = {3, 7}
+    interna.resolve_occlusion_timeout(bag)
+    (retirada,) = [e for e in interna.events if e.kind is EventKind.BAG_REMOVED_BY_STRANGER]
+    return retirada.subject
+
+
+def _mala_anda_sozinha(fps: float = 10.0):
+    """Dono larga a mala aos 4 s e sai de quadro aos 14 s; aos 40 s a mala anda
+    sozinha 10 m. A única pessoa em cena fica parada a 6 m da âncora, fora de
+    `owner_search_radius_m` (3 m) o tempo todo. Plano de 1 px = 1 cm."""
+    import numpy as np
+
+    from custody_watch.ground_plane import GroundPlane
+    from custody_watch.tracking import TrackedDetection
+
+    plano = GroundPlane(np.diag([0.01, 0.01, 1.0]))
+
+    def caixa(x, y, altura):
+        return (x * 100 - altura / 4, y * 100 - altura, x * 100 + altura / 4, y * 100)
+
+    def quadros():
+        for i in range(int(60 * fps)):
+            t = i / fps
+            det = [TrackedDetection(2, "person", caixa(10.0, 16.0, 170))]
+            if t < 14.0:
+                dono = 6.0 + t if t < 4.0 else (10.0 if t < 6.0 else 10.0 - (t - 6.0) * 1.5)
+                det.append(TrackedDetection(1, "person", caixa(dono, 11.0, 170)))
+            mala = 6.0 + t if t < 4.0 else (10.0 if t < 40.0 else min(t - 30.0, 20.0))
+            det.append(TrackedDetection(900, "suitcase", caixa(mala, 10.0, 55)))
+            yield t, det
+
+    return quadros(), plano
+
+
+def test_sem_ninguem_no_raio_so_no_raio_mantem_a_abstencao():
+    """`sem_p3` acusa quem estiver mais perto, mesmo a 6 m; o sistema e
+    `sem_p3_no_raio` não têm candidato e marcam AMBIGUA."""
+
+    def desfecho(ablations):
+        quadros, plano = _mala_anda_sozinha()
+        r = run_session(quadros, plano, CONFIG, ablations=ablations)
+        estranho = [e.subject for e in r.events if e.kind is EventKind.BAG_REMOVED_BY_STRANGER]
+        ambigua = [e for e in r.events if e.kind is EventKind.BAG_AMBIGUOUS]
+        return estranho, len(ambigua)
+
+    assert desfecho(frozenset()) == ([], 1)
+    assert desfecho(frozenset({Ablation.NO_P3_WITHIN_RADIUS})) == ([], 1)
+    assert desfecho(frozenset({Ablation.NO_P3})) == ([2], 0)
+    assert desfecho(frozenset({Ablation.NO_P3_LOWEST_ID})) == ([2], 0)
+
+
+def test_no_timeout_de_oclusao_o_palpite_segue_a_regra():
+    assert _timeout_com_dois_candidatos(Ablation.NO_P3) == 3
+    assert _timeout_com_dois_candidatos(Ablation.NO_P3_WITHIN_RADIUS) == 3
+    assert _timeout_com_dois_candidatos(Ablation.NO_P3_LOWEST_ID) == 3
+    assert _timeout_com_dois_candidatos(Ablation.NO_P3_HIGHEST_ID) == 7
 
 
 # --- achado 3: sem_p2 muda um cenário do balde P3 -----------------------------
