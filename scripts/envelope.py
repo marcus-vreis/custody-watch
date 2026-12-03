@@ -333,6 +333,32 @@ def _sha256_codigo() -> str:
     return digest.hexdigest()
 
 
+_ARGS_CAMINHO = ("--data", "--output")
+
+
+def _caminho_publico(valor: str) -> str:
+    """Caminho relativo ao repositório; fora dele, um marcador (nada do disco do autor)."""
+    try:
+        return Path(valor).resolve().relative_to(RAIZ).as_posix()
+    except ValueError:
+        return "<fora-do-repo>"
+
+
+def _argv_publico(argv: Sequence[str]) -> list[str]:
+    """Troca o valor de --data/--output por caminho relativo ao repo, para o JSON versionado."""
+    saida: list[str] = []
+    anterior = ""
+    for arg in argv:
+        nome, igual, valor = arg.partition("=")
+        if anterior in _ARGS_CAMINHO:
+            arg = _caminho_publico(arg)
+        elif igual and nome in _ARGS_CAMINHO:
+            arg = f"{nome}={_caminho_publico(valor)}"
+        saida.append(arg)
+        anterior = arg if arg in _ARGS_CAMINHO else ""
+    return saida
+
+
 def proveniencia(
     argv: Sequence[str], data_root: Path, config: Config, seeds: Sequence[int], rajada: int
 ) -> dict[str, Any]:
@@ -350,7 +376,7 @@ def proveniencia(
         "alcance": ALCANCE,
         "gerado_utc": datetime.now(UTC).isoformat(),
         # "python", não sys.executable: o caminho local do venv não vai para o repo.
-        "comando": ["python", str(Path(__file__).relative_to(RAIZ)), *argv],
+        "comando": ["python", str(Path(__file__).relative_to(RAIZ)), *_argv_publico(argv)],
         "commit": {
             "sha": _git("rev-parse", "HEAD"),
             "sujo": None if status is None else bool(status),
