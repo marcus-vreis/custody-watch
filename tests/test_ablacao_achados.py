@@ -7,7 +7,11 @@
 3. `sem_p2` muda `new_track_between_occluded` (balde P3): a abstenção de P3
    nesse cenário só é alcançada pela pergunta de P2.
 
-Explicação completa em `docs/ablacao-achados.md`.
+Os números citados nos testes saem de `validation/cenarios-ablacao-2026-12-03.json`
+(seeds 0 a 9, 11 cenários, fps 3/10/25; commit 2273923). Nesse arquivo as regras
+por id (`sem_p3_menor_id`, `sem_p3_maior_id`) têm a mesma taxa por seed de
+`sem_p3` em todas as 72 células; `sem_p3_no_raio` difere em 21, todas com ruído.
+O desempate não muda nada: o que muda é palpitar sem ninguém no raio.
 """
 
 import importlib.util

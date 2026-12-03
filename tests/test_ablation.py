@@ -76,7 +76,7 @@ MUDAM = {
         "new_track_between_occluded": "acusacao_indevida",
     },
     # Sem ruído as quatro regras de palpite de P3 mudam o mesmo cenário, do mesmo
-    # jeito (medido no achado 2, docs/ablacao-achados.md).
+    # jeito (achado 2, tests/test_ablacao_achados.py).
     Ablation.NO_P3_LOWEST_ID: {
         "new_track_between_occluded": "acusacao_indevida",
     },

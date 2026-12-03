@@ -23,7 +23,7 @@ este.
 
 Desligar P3 obriga a escolher, e a escolha é uma regra a mais que o sistema
 completo não tem. Por isso há uma variante por regra de palpite (achado 2 da
-ablação do #159, `docs/ablacao-achados.md`); só uma por execução:
+ablação do #159, `tests/test_ablacao_achados.py`); só uma por execução:
 
 - `NO_P3` (`sem_p3`, a do resultado de 2026-12-02): a âncora mais próxima da
   observação; entre pessoas empatadas na menor distância, a primeira da lista
