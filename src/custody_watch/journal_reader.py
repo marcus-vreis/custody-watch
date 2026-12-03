@@ -205,11 +205,32 @@ def _iter_records(
     diagnostics: list[str] | None,
     recover_truncated_tail: bool,
 ) -> Iterator[dict]:
+    first_part = 0 if prefix is None else prefix.first_part
+    parts, leftover = _select_parts(directory, first_part)
+    state = _OrderState.resume(prefix)
+    if prefix is not None and diagnostics is not None:
+        diagnostics.extend(_purged_prefix_diagnostics(prefix, leftover))
+    location = parts[0].name
+    last_index = len(parts) - 1
+    for part_index, part in enumerate(parts):
+        with part.open("rb") as handle:
+            for line_number, line in enumerate(handle, 1):
+                location = f"{part.name}:{line_number}"
+                if line.endswith(b"\n"):
+                    yield _accept_line(line, location, state)
+                else:
+                    recoverable = recover_truncated_tail and part_index == last_index
+                    _skip_unterminated_tail(location, recoverable, diagnostics)
+    if state.active_segment is not None and diagnostics is not None:
+        diagnostics.append(f"{location}: segmento incompleto: {state.active_segment}")
+
+
+def _select_parts(directory: Path, first_part: int) -> tuple[list[Path], list[Path]]:
+    """(partes a ler, partes abaixo do expurgo); valida nomes e continuidade."""
     parts = sorted(path for path in directory.iterdir() if path.suffix.lower() == ".jsonl")
     for part in parts:
         if _PART_NAME.fullmatch(part.name) is None:
             raise JournalFormatError(f"{part.name}: nome de parte inválido")
-    first_part = 0 if prefix is None else prefix.first_part
     leftover = [part for part in parts if int(part.name[:6]) < first_part]
     parts = parts[len(leftover) :]
     if not parts:
@@ -218,64 +239,80 @@ def _iter_records(
         expected_name = f"{index:06d}.jsonl"
         if part.name != expected_name:
             raise JournalFormatError(f"{part.name}: parte ausente: {expected_name}")
+    return parts, leftover
 
-    session_id: str | None = None
-    active_segment: str | None = None
-    used_segments: set[str] = set()
-    expected_sequence = 0
-    if prefix is not None:
-        expected_sequence = prefix.first_sequence
-        active_segment = prefix.open_segment
-        used_segments = {active_segment} if active_segment is not None else set()
-        if diagnostics is not None:
-            diagnostics.append(
-                f"prefixo expurgado: partes 0-{first_part - 1}, "
-                f"sequências 0-{prefix.first_sequence - 1}"
-            )
-            if leftover:
-                diagnostics.append(f"{len(leftover)} parte(s) expurgada(s) aguardando remoção")
-    location = parts[0].name
-    for part_index, part in enumerate(parts):
-        with part.open("rb") as handle:
-            for line_number, line in enumerate(handle, 1):
-                location = f"{part.name}:{line_number}"
-                if not line.endswith(b"\n"):
-                    if recover_truncated_tail and part_index == len(parts) - 1:
-                        message = f"{location}: fragmento final sem LF ignorado"
-                        if diagnostics is not None:
-                            diagnostics.append(message)
-                        else:
-                            warnings.warn(message, UserWarning, stacklevel=2)
-                        continue
-                    raise JournalFormatError(f"{location}: linha incompleta sem LF")
-                try:
-                    record = json.loads(
-                        line.decode("utf-8"),
-                        object_pairs_hook=_unique_object,
-                        parse_constant=_reject_constant,
-                    )
-                    validate_record(record)
-                    if record["sequence"] != expected_sequence:
-                        raise ValueError(f"sequence esperada: {expected_sequence}")
-                    if session_id is not None and record["session_id"] != session_id:
-                        raise ValueError("session_id divergente")
-                    segment_id = record["segment_id"]
-                    kind = record["kind"]
-                    if kind == "segment_start":
-                        if active_segment is not None:
-                            raise ValueError("segment_start antes do fechamento anterior")
-                        if segment_id in used_segments:
-                            raise ValueError("segment_id reutilizado")
-                        used_segments.add(segment_id)
-                        active_segment = segment_id
-                    elif active_segment != segment_id:
-                        raise ValueError("registro sem segment_start compatível")
-                    elif kind in ("segment_end", "segment_interrupted"):
-                        active_segment = None
-                    session_id = record["session_id"]
-                    expected_sequence += 1
-                except (ValueError, UnicodeError, RecursionError) as error:
-                    raise JournalFormatError(f"{location}: {error}") from error
-                yield record
-    if active_segment is not None and diagnostics is not None:
-        diagnostics.append(f"{location}: segmento incompleto: {active_segment}")
+
+def _purged_prefix_diagnostics(prefix: PurgedPrefix, leftover: list[Path]) -> list[str]:
+    messages = [
+        f"prefixo expurgado: partes 0-{prefix.first_part - 1}, "
+        f"sequências 0-{prefix.first_sequence - 1}"
+    ]
+    if leftover:
+        messages.append(f"{len(leftover)} parte(s) expurgada(s) aguardando remoção")
+    return messages
+
+
+def _skip_unterminated_tail(
+    location: str, recoverable: bool, diagnostics: list[str] | None
+) -> None:
+    """Só o fragmento final da última parte é tolerado; o resto é corrupção."""
+    if not recoverable:
+        raise JournalFormatError(f"{location}: linha incompleta sem LF")
+    message = f"{location}: fragmento final sem LF ignorado"
+    if diagnostics is not None:
+        diagnostics.append(message)
+    else:
+        # 3 = quem itera o journal, como antes da extração deste helper.
+        warnings.warn(message, UserWarning, stacklevel=3)
+
+
+def _accept_line(line: bytes, location: str, state: _OrderState) -> dict:
+    try:
+        record = json.loads(
+            line.decode("utf-8"),
+            object_pairs_hook=_unique_object,
+            parse_constant=_reject_constant,
+        )
+        validate_record(record)
+        state.advance(record)
+    except (ValueError, UnicodeError, RecursionError) as error:
+        raise JournalFormatError(f"{location}: {error}") from error
+    return record
+
+
+class _OrderState:
+    """Ordem entre registros: sequência contígua, sessão única e segmentos."""
+
+    def __init__(self, expected_sequence: int, active_segment: str | None) -> None:
+        self.expected_sequence = expected_sequence
+        self.session_id: str | None = None
+        self.active_segment = active_segment
+        self.used_segments: set[str] = {active_segment} if active_segment is not None else set()
+
+    @classmethod
+    def resume(cls, prefix: PurgedPrefix | None) -> _OrderState:
+        if prefix is None:
+            return cls(0, None)
+        return cls(prefix.first_sequence, prefix.open_segment)
+
+    def advance(self, record: dict) -> None:
+        if record["sequence"] != self.expected_sequence:
+            raise ValueError(f"sequence esperada: {self.expected_sequence}")
+        if self.session_id is not None and record["session_id"] != self.session_id:
+            raise ValueError("session_id divergente")
+        self._track_segment(record["kind"], record["segment_id"])
+        self.session_id = record["session_id"]
+        self.expected_sequence += 1
+
+    def _track_segment(self, kind: str, segment_id: str) -> None:
+        if kind == "segment_start":
+            if self.active_segment is not None:
+                raise ValueError("segment_start antes do fechamento anterior")
+            if segment_id in self.used_segments:
+                raise ValueError("segment_id reutilizado")
+            self.used_segments.add(segment_id)
+            self.active_segment = segment_id
+        elif self.active_segment != segment_id:
+            raise ValueError("registro sem segment_start compatível")
+        elif kind in ("segment_end", "segment_interrupted"):
+            self.active_segment = None
