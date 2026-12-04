@@ -29,7 +29,7 @@ alerta, gera um ladrão com posse legítima da bagagem alheia.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Container, Sequence
 
 from .config import PartyConfig
 from .events import Event, EventKind, EventLog
@@ -422,6 +422,36 @@ class PartyManager:
                 )
             )
         return True
+
+    def idle(self, active: Container[int], referenced: Container[int]) -> list[Party]:
+        """Grupos sem nenhum membro em `active` e fora de `referenced` (#192).
+
+        Quem chama garante o contrato que torna a saída invisível: grupo fora
+        de `referenced` não é dono de custódia aberta, e membro fora de
+        `active` só volta a ser consultado depois de `restore`.
+        """
+        return [
+            party
+            for party_id, party in self._parties.items()
+            if party_id not in referenced and not any(m in active for m in party.members)
+        ]
+
+    def forget(self, parties: Sequence[Party]) -> None:
+        """Tira grupos da RAM; chame só depois de guardá-los (#192)."""
+        for party in parties:
+            del self._parties[party.party_id]
+            for member in party.members:
+                del self._party_of[member]
+
+    def restore(self, party: Party) -> None:
+        """Devolve à RAM um grupo guardado, com os mesmos id, membros e vínculos."""
+        if party.party_id in self._parties or any(m in self._party_of for m in party.members):
+            raise ValueError(f"grupo {party.party_id} já está na RAM")
+        if party.party_id >= self._next_id:
+            raise ValueError(f"grupo {party.party_id} não foi formado nesta sessão")
+        self._parties[party.party_id] = party
+        for member in party.members:
+            self._party_of[member] = party.party_id
 
     def same_party_strong(self, track_a: int, track_b: int) -> bool:
         party_id = self.party_of(track_a)

@@ -2,6 +2,7 @@
 
 Também guarda aliases ociosos de custódias ainda abertas (#30): saem da RAM do
 registro, continuam resolvendo a mesma bagagem e viram tombstone junto com ela.
+E grupos ociosos (#192), que voltam à RAM quando um membro reaparece.
 """
 
 from __future__ import annotations
@@ -15,7 +16,10 @@ from dataclasses import asdict
 from pathlib import Path
 from uuid import uuid4
 
-from .types import TERMINAL_BAG_STATES, Bag, BagState, Point
+from .types import TERMINAL_BAG_STATES, Bag, BagState, Bond, Party, Point
+
+SCHEMA_VERSION = 3
+"""1: snapshots e tombstones; 2: aliases ociosos (#30); 3: grupos ociosos (#192)."""
 
 
 class TerminalArchiveUnavailable(OSError):
@@ -33,6 +37,10 @@ class TerminalBagArchive:
     alvo. `idle_aliases` são aliases ociosos de bagagem ainda residente; o
     registro os apaga ao religar o track e `persist` os move para `aliases` na
     mesma transação que encerra a bagagem.
+
+    `idle_parties` são grupos (#192) sem bagagem aberta e com todos os membros
+    fora de quadro além da janela de ociosidade: id do grupo, ids dos membros e
+    força do vínculo. Voltam para a RAM, e saem daqui, quando um membro reaparece.
     """
 
     def __init__(self, path: Path | str) -> None:
@@ -49,8 +57,12 @@ class TerminalBagArchive:
                 "REFERENCES bags(bag_id));"
                 "CREATE TABLE idle_aliases (track_id TEXT PRIMARY KEY, bag_id TEXT NOT NULL);"
                 "CREATE INDEX idle_aliases_bag ON idle_aliases(bag_id);"
+                "CREATE TABLE idle_parties (party_id TEXT PRIMARY KEY, payload TEXT NOT NULL);"
+                "CREATE TABLE idle_party_members (track_id TEXT PRIMARY KEY, "
+                "party_id TEXT NOT NULL REFERENCES idle_parties(party_id));"
+                "CREATE INDEX idle_party_members_party ON idle_party_members(party_id);"
                 "CREATE TABLE metadata (namespace TEXT NOT NULL);"
-                "PRAGMA user_version=2;"
+                f"PRAGMA user_version={SCHEMA_VERSION};"
             )
             connection.execute("INSERT INTO metadata VALUES (?)", (self._namespace,))
 
@@ -67,7 +79,7 @@ class TerminalBagArchive:
             if not initializing:
                 version = connection.execute("PRAGMA user_version").fetchone()[0]
                 namespaces = connection.execute("SELECT namespace FROM metadata").fetchall()
-                if version != 2 or namespaces != [(self._namespace,)]:
+                if version != SCHEMA_VERSION or namespaces != [(self._namespace,)]:
                     raise ValueError("namespace ou versão do arquivo terminal incompatível")
             with connection:
                 yield connection
@@ -115,6 +127,57 @@ class TerminalBagArchive:
             return connection.execute(
                 "DELETE FROM idle_aliases WHERE track_id=?", (str(track_id),)
             ).rowcount
+
+    def spill_parties(self, parties: list[Party]) -> None:
+        """Guarda grupos ociosos (ids e vínculos, nada mais), numa transação só."""
+        with self._connection() as connection:
+            connection.executemany(
+                "INSERT INTO idle_parties VALUES (?, ?)",
+                [
+                    (
+                        str(party.party_id),
+                        json.dumps(
+                            {
+                                "party_id": party.party_id,
+                                "members": [[m, bond.value] for m, bond in party.members.items()],
+                            }
+                        ),
+                    )
+                    for party in parties
+                ],
+            )
+            connection.executemany(
+                "INSERT INTO idle_party_members VALUES (?, ?)",
+                [(str(m), str(party.party_id)) for party in parties for m in party.members],
+            )
+
+    def idle_party_of(self, track_id: int) -> Party | None:
+        """O grupo ocioso de que a pessoa é membro, se houver; só leitura."""
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT p.party_id, p.payload FROM idle_party_members m "
+                "JOIN idle_parties p ON p.party_id = m.party_id WHERE m.track_id=?",
+                (str(track_id),),
+            ).fetchone()
+        if row is None:
+            return None
+        payload = json.loads(row[1])
+        party = Party(
+            party_id=int(payload["party_id"]),
+            members={int(m): Bond(bond) for m, bond in payload["members"]},
+        )
+        if str(party.party_id) != row[0] or track_id not in party.members:
+            raise ValueError("grupo ocioso inválido")
+        return party
+
+    def unspill_party(self, party_id: int) -> None:
+        """Esquece o grupo ocioso, que voltou à RAM."""
+        with self._connection() as connection:
+            connection.execute("DELETE FROM idle_party_members WHERE party_id=?", (str(party_id),))
+            if not connection.execute(
+                "DELETE FROM idle_parties WHERE party_id=?", (str(party_id),)
+            ).rowcount:
+                raise ValueError("grupo ocioso ausente do arquivo")
 
     @staticmethod
     def _decode(text: str, bag_id: int) -> Bag:

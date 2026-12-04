@@ -248,6 +248,24 @@ class BagRegistry:
         """Há arquivo terminal: o gatilho de toda expiração da sessão (#30, #192)."""
         return self._archive is not None
 
+    @property
+    def idle_s(self) -> float | None:
+        """Janela de ociosidade da sessão (`alias_idle_s`); `None` sem arquivo.
+
+        Vale para aliases de bagagem (#30) e para grupos (#192).
+        """
+        return self._alias_idle_s
+
+    def archive_call(self, name: str, *args):
+        """Operação `name` do arquivo para outro dono de estado da sessão.
+
+        Falha marca o arquivo como falho, como as do próprio registro: o
+        próximo feed é recusado e nada se perde em silêncio.
+        """
+        if self._archive is None:
+            raise ValueError("sessão sem arquivo terminal")
+        return self._archive_call(getattr(self._archive, name), *args)
+
     def is_open(self, bag_id: int) -> bool:
         """A custódia ainda pode mudar: residente, nem terminal nem AMBIGUA.
 

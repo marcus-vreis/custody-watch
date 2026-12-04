@@ -180,8 +180,9 @@ def _argumentos() -> argparse.Namespace:
         "--alias-idle-s",
         type=_positive_seconds,
         help=(
-            "segundos sem uso até um alias de track sair da RAM para o arquivo terminal "
-            f"(default {DEFAULT_ALIAS_IDLE_S:g}); exige --archive-terminal-bags"
+            "segundos sem uso até um alias de track, ou um grupo sem bagagem aberta, sair "
+            f"da RAM para o arquivo terminal (default {DEFAULT_ALIAS_IDLE_S:g}); "
+            "exige --archive-terminal-bags"
         ),
     )
     parser.add_argument(

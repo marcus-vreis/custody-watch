@@ -572,6 +572,10 @@ reads again (#192): absence counters and contact deduplication of bags whose
 custody can no longer change (terminal or ambiguous), and the position history
 of people out of view for longer than `history_window_s` and `party.max_gap_s`.
 Nothing of this goes to disk. Without the archive the session keeps everything.
+A group that owns no open bag and whose members have all been out of view for
+`alias_idle_s` goes to the same SQLite file (group ID, member IDs and bonds) and
+comes back, with the same ID and bonds, when a member reappears or a deposit
+needs that person's group; `LiveSession.party_of` reads it from disk.
 
 `get`, `get_by_track`, `links` and `all` retain access to archived records.
 Archived bags are **detached historical snapshots**: terminal state, owner,
