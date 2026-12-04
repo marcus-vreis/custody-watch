@@ -243,6 +243,24 @@ class BagRegistry:
             else self._archive_call(self._archive.counts)
         )
 
+    @property
+    def archiving(self) -> bool:
+        """Há arquivo terminal: o gatilho de toda expiração da sessão (#30, #192)."""
+        return self._archive is not None
+
+    def is_open(self, bag_id: int) -> bool:
+        """A custódia ainda pode mudar: residente, nem terminal nem AMBIGUA.
+
+        Os dois desfechos não têm volta, e a bagagem só sai da RAM quando é
+        terminal. Só RAM: não consulta o arquivo.
+        """
+        bag = self._bags.get(bag_id)
+        return (
+            bag is not None
+            and bag.state not in TERMINAL_BAG_STATES
+            and bag.state is not BagState.AMBIGUA
+        )
+
     def is_archived(self, bag_id: int) -> bool:
         """Um snapshot histórico é somente leitura, inclusive ao reaparecer."""
         return (

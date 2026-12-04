@@ -28,7 +28,8 @@ RETENTION = {
     "linker_pending": "até min_samples; track que some antes disso não tem poda temporal",
     "linker_pending_since": "acompanha linker_pending, inclusive candidatos que desapareceram",
     "appearance_samples": "max_samples por janela; pending até min_samples; identidades crescem",
-    "history_identities": "sessão inteira; janela só é podada quando aquela identidade reaparece",
+    "history_identities": "sessão inteira sem arquivo; com arquivo opt-in, ausente além de "
+    "history_window_s e party.max_gap_s sai (#192)",
     "history_samples": "history_window_s por identidade observada, sem poda global de ausentes",
     "gate_tracks": "sessão inteira; última observação por raw_id, usada em velocidade plausível",
     "flag_people": "sessão inteira; drop pode deixar chave vazia, fila consulta identidades",
@@ -36,7 +37,8 @@ RETENTION = {
     "groups": "sessão inteira; posse de bag aponta para party_id",
     "group_members": "sessão inteira; vínculos fortes/fracos e resolução de dono dependem deles",
     "party_membership": "sessão inteira; pessoa para grupo canônico",
-    "missing": "por bag ausente, removido ao reaparecer; depende da custódia",
+    "missing": "por bag ausente, removido ao reaparecer; com arquivo opt-in, sai quando a "
+    "custódia fica terminal ou AMBIGUA (#192)",
     "pending_bags": "rest_confirm_s; forget_stale_pending poda candidatos que sumiram",
     "pending_bag_samples": "janela rest_confirm_s por candidata; não é evento nem posse",
     "vetoes": "substituído a cada frame; veto visual ao nascimento de âncora",
@@ -45,7 +47,8 @@ RETENTION = {
     "ou < MIN_MISSING_FRAMES quadros",
     "near_since": "pares pessoa/bag; sai por distância ou ausência acima de party.max_gap_s",
     "proximity_flagged": "deduplicação pessoa/bag da sessão; não expirar sem contrato de replay",
-    "contact_flagged": "deduplicação; posse tardia pode limpar contatos do dono",
+    "contact_flagged": "deduplicação; posse tardia pode limpar contatos do dono; com arquivo "
+    "opt-in, sai quando a custódia fica terminal ou AMBIGUA (#192)",
     "together_since": "pares de pessoas; sai por distância ou ausência acima de party.max_gap_s",
     "pointed_bags": "teto MAX_APONTADAS; referência humana e pixel da âncora",
     "last_tracked": "apenas último feed; picking humano consulta caixas daquele quadro",

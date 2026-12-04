@@ -215,7 +215,7 @@ _LIMITS = [
     "tracemalloc cobre alocações rastreadas após start, não todo heap nativo/VRAM",
     "RSS/working set inclui heap nativo e pode incluir páginas compartilhadas",
     "timings incluem instrumentação; sem meta universal de FPS",
-    "arquivo opt-in afeta só terminais; demais coleções ainda remetem à #30",
+    "arquivo opt-in afeta terminais, aliases ociosos e estado encerrado; demais coleções: #192",
 ]
 
 
