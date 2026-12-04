@@ -20,6 +20,16 @@ def _xy(point):
     return None if point is None else [point.x, point.y]
 
 
+def _track_history(observed) -> dict[int, tuple[list[float], list[dict]]]:
+    history: dict[int, tuple[list[float], list[dict]]] = {}
+    for row in observed:
+        for track in row["tracks"]:
+            times, values = history.setdefault(track["track_key"]["local_track_id"], ([], []))
+            times.append(row["t"])
+            values.append(track)
+    return history
+
+
 class _CameraTimeline:
     def __init__(self, camera: CameraRecording, registry_sha256: str):
         self.camera = camera
@@ -41,69 +51,74 @@ class _CameraTimeline:
         self.times = tuple(row["t"] for row in self.rows)
         self.observed = tuple(row for row in self.rows if row["status"] == "observed")
         self.observed_times = tuple(row["t"] for row in self.observed)
-        self.track_history: dict[int, tuple[list[float], list[dict]]] = {}
-        for row in self.observed:
-            for track in row["tracks"]:
-                key = track["track_key"]["local_track_id"]
-                times, values = self.track_history.setdefault(key, ([], []))
-                times.append(row["t"])
-                values.append(track)
+        self.track_history = _track_history(self.observed)
+
+    def _status(self, t: float, row) -> str:
+        if t < self.start:
+            return "not_started"
+        if t >= self.end:
+            return "completed"
+        if row is None:
+            return "unavailable"
+        if row["status"] == "missing":
+            return "missing"
+        if t >= row["t"] + self.period:
+            return "stale"
+        return "observed"
+
+    def _last_tracks(self, t: float) -> list[dict]:
+        """Última observação de cada trilha até `t`, ordenada pelo id local."""
+        last_tracks = []
+        for key in sorted(self.track_history):
+            times, tracks = self.track_history[key]
+            last = bisect_right(times, t) - 1
+            if last >= 0:
+                last_tracks.append(
+                    {
+                        **tracks[last],
+                        "t": times[last],
+                        "age_s": finite_number(t - times[last], "idade da observação"),
+                    }
+                )
+        return last_tracks
+
+    def _image(self, t: float, status: str) -> dict | None:
+        """Último quadro observado até `t`; histórico quando o quadro atual não é observado."""
+        camera = self.camera
+        observed_index = bisect_right(self.observed_times, t) - 1
+        kind = media_kind(camera)
+        if observed_index < 0 or kind == "unavailable" or status == "not_started":
+            return None
+        observed = self.observed[observed_index]
+        query = urlencode(
+            {
+                "camera_id": camera.camera_id,
+                "segment_id": camera.segment_id,
+                "frame_index": observed["frame_index"],
+                "registry_sha256": self.registry_sha256,
+                "sequence_sha256": camera.recording.manifest_sha256,
+            }
+        )
+        return {
+            "url": f"/api/image?{query}",
+            "t": observed["t"],
+            "media_t": observed["media_t"],
+            "frame_index": observed["frame_index"],
+            "age_s": finite_number(t - observed["t"], "idade da imagem"),
+            "historical": status != "observed",
+            "kind": kind,
+            "registry_sha256": self.registry_sha256,
+            "sequence_sha256": camera.recording.manifest_sha256,
+            "tracks": observed["tracks"],
+        }
 
     def snapshot(self, t: float) -> dict:
         camera = self.camera
         index = bisect_right(self.times, t) - 1
         row = None if index < 0 else self.rows[index]
-        if t < self.start:
-            status = "not_started"
-        elif t >= self.end:
-            status = "completed"
-        elif row is None:
-            status = "unavailable"
-        elif row["status"] == "missing":
-            status = "missing"
-        elif t >= row["t"] + self.period:
-            status = "stale"
-        else:
-            status = "observed"
-        last_tracks = []
-        if status != "not_started":
-            for key in sorted(self.track_history):
-                times, tracks = self.track_history[key]
-                last = bisect_right(times, t) - 1
-                if last >= 0:
-                    last_tracks.append(
-                        {
-                            **tracks[last],
-                            "t": times[last],
-                            "age_s": finite_number(t - times[last], "idade da observação"),
-                        }
-                    )
-        observed_index = bisect_right(self.observed_times, t) - 1
-        image = None
-        kind = media_kind(camera)
-        if observed_index >= 0 and kind != "unavailable" and status != "not_started":
-            observed = self.observed[observed_index]
-            query = urlencode(
-                {
-                    "camera_id": camera.camera_id,
-                    "segment_id": camera.segment_id,
-                    "frame_index": observed["frame_index"],
-                    "registry_sha256": self.registry_sha256,
-                    "sequence_sha256": camera.recording.manifest_sha256,
-                }
-            )
-            image = {
-                "url": f"/api/image?{query}",
-                "t": observed["t"],
-                "media_t": observed["media_t"],
-                "frame_index": observed["frame_index"],
-                "age_s": finite_number(t - observed["t"], "idade da imagem"),
-                "historical": status != "observed",
-                "kind": kind,
-                "registry_sha256": self.registry_sha256,
-                "sequence_sha256": camera.recording.manifest_sha256,
-                "tracks": observed["tracks"],
-            }
+        status = self._status(t, row)
+        last_tracks = self._last_tracks(t) if status != "not_started" else []
+        image = self._image(t, status)
         return {
             "camera_id": camera.camera_id,
             "floor_id": camera.floor_id,
