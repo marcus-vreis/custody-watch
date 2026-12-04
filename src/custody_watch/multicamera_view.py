@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from bisect import bisect_right
+from copy import deepcopy
 from dataclasses import asdict
 from urllib.parse import urlencode
 
@@ -75,7 +76,7 @@ class _CameraTimeline:
             if last >= 0:
                 last_tracks.append(
                     {
-                        **tracks[last],
+                        **deepcopy(tracks[last]),
                         "t": times[last],
                         "age_s": finite_number(t - times[last], "idade da observação"),
                     }
@@ -109,7 +110,7 @@ class _CameraTimeline:
             "kind": kind,
             "registry_sha256": self.registry_sha256,
             "sequence_sha256": camera.recording.manifest_sha256,
-            "tracks": observed["tracks"],
+            "tracks": deepcopy(observed["tracks"]),
         }
 
     def snapshot(self, t: float) -> dict:
@@ -126,9 +127,9 @@ class _CameraTimeline:
             "status": status,
             "frame_index": None if row is None else row["frame_index"],
             "frame_t": None if row is None else row["t"],
-            "time_interval_s": None if row is None else row["time_interval_s"],
+            "time_interval_s": None if row is None else deepcopy(row["time_interval_s"]),
             "image": image,
-            "tracks": row["tracks"] if row is not None and status == "observed" else [],
+            "tracks": deepcopy(row["tracks"]) if row is not None and status == "observed" else [],
             "last_tracks": last_tracks,
         }
 
