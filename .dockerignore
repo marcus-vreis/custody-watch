@@ -5,7 +5,9 @@
 !README.md
 !LICENSE
 !src/
-!docker/constraints.txt
+!docker/requirements.txt
+!docker/requirements-torch-cpu.txt
+!docker/requirements-build.txt
 !tests/fixtures/multicamera/two-cameras/
 **/__pycache__
 **/*.pyc
