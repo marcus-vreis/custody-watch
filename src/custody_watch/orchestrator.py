@@ -317,6 +317,7 @@ class _Session:
         events: EventLog | None = None,
         *,
         terminal_archive: TerminalBagArchive | None = None,
+        alias_idle_s: float | None = None,
         ablations: frozenset[Ablation] = SEM_ABLACAO,
     ) -> None:
         self.plane = plane
@@ -329,7 +330,9 @@ class _Session:
         self.events = events if events is not None else EventLog()
         self.flags = FlagStore()
         self.parties = PartyManager(config.party)
-        self.registry = BagRegistry(config.registry, terminal_archive=terminal_archive)
+        self.registry = BagRegistry(
+            config.registry, terminal_archive=terminal_archive, alias_idle_s=alias_idle_s
+        )
         self.linker = TrackLinker(config.reid)
         self.gate = PlausibilityGate(config.pipeline.max_observation_speed_ms)
 
@@ -1025,6 +1028,7 @@ class _Session:
             conhecida = self.identify(observation, people)
             # Depois de `identify`, que precisa saber se o track estava ausente.
             self.bag_track_last_seen[observation.track_id] = _Visto(self.t, self.frames)
+            self.registry.touch(observation.track_id, self.t)
             if conhecida is None:
                 continue
             if self.registry.is_archived(conhecida.bag_id):
@@ -1219,6 +1223,7 @@ class LiveSession:
         *,
         events: EventLog | None = None,
         terminal_archive: TerminalBagArchive | None = None,
+        alias_idle_s: float | None = None,
         ablations: frozenset[Ablation] = SEM_ABLACAO,
     ) -> None:
         self._plane = plane
@@ -1227,6 +1232,7 @@ class LiveSession:
             config or Config(),
             events=events,
             terminal_archive=terminal_archive,
+            alias_idle_s=alias_idle_s,
             ablations=ablations,
         )
         self._retention = self._s.registry.retention_status()
@@ -1280,6 +1286,7 @@ class LiveSession:
         s.relational_flags(people)
         s.resolve_removals(seen, people)
         s.registry.archive_terminal_bags()
+        s.registry.expire_idle_aliases(s.t)
 
     @property
     def t(self) -> float:

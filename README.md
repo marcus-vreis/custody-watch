@@ -541,6 +541,13 @@ and preserves the interrupted journal. Correct the storage problem and explicitl
 start a new session; there is no implicit restore or retry of custody.
 
 Only terminal snapshots are persisted, with aliases in the same transaction.
+With the archive enabled, a track alias of a bag that is still open also leaves
+RAM once that track has not been observed for `alias_idle_s` seconds of session
+time (default 60; `serve.py --alias-idle-s`, `LiveSession(alias_idle_s=...)`).
+It goes to the same SQLite file, still resolves to the same bag through
+`get_by_track`/`links`, and becomes a tombstone when that bag reaches a terminal
+state. Aliases observed within the window stay in RAM. Without the archive no
+alias expires: there is nowhere to recover the identity from (#30).
 Objects leave RAM after commit succeeds; write failure propagates and retains
 the affected objects and aliases. A missing/unreadable file is an error, never
 an unknown bag. Old IDs/aliases cannot be redirected to a new custody.
@@ -559,7 +566,7 @@ The harness reports resident objects in `counts` and disk rows separately in
 `archived_terminal`. It opens/closes SQLite connections per operation, requesting
 a 256 KiB page-cache target; this is not a bound on total process/OS memory or disk use.
 Disk history grows unless the optional purge below is run. Remaining histories,
-groups, aliases of active bags and ambiguous custody can still exceed diagnostic
+groups, recently used aliases and ambiguous custody can still exceed diagnostic
 budgets: the option does not make the whole #30 soak pass or define a production SLA.
 
 Paired synthetic result: [terminal retention, 2026-11-15](validation/terminal-retention-final-2026-11-15.json).

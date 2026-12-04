@@ -16,7 +16,8 @@ from .types import TERMINAL_BAG_STATES, BagState
 # não são entradas retidas e ficam fora do orçamento de coleções.
 RETENTION = {
     "bags": "objetos residentes; arquivo terminal opt-in preserva ativas/ambíguas (#30)",
-    "bag_links": "aliases residentes; aliases terminais acompanham o arquivo opt-in",
+    "bag_links": "aliases residentes; com arquivo opt-in, terminais e ociosos vão para o disco",
+    "bag_link_seen": "último uso de cada alias residente; só com arquivo opt-in, sai com o alias",
     "unresolved_index": "índice não terminal; terminal sai na próxima consulta; registro permanece",
     "active_bags": "bags não-terminais, incluindo ambíguas; não expirar custódia cegamente",
     "terminal_bags": "terminais residentes; arquivo opt-in conserva tombstones/posse em disco",
@@ -175,6 +176,7 @@ class SessionProbe:
             return {
                 "bags": len(bags),
                 "bag_links": len(s.registry._by_track),
+                "bag_link_seen": len(s.registry._alias_seen),
                 "unresolved_index": len(s.registry._unresolved),
                 "active_bags": sum(b.state not in TERMINAL_BAG_STATES for b in bags),
                 "terminal_bags": sum(b.state in TERMINAL_BAG_STATES for b in bags),
