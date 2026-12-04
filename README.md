@@ -287,6 +287,20 @@ invalid inputs or an I/O failure, and `2` when no requested class can be scored
 The last case still exports the counts and false alarms, with `P_miss` absent
 and a refusal reason. A negative control cannot establish a miss probability.
 
+`evaluate_sampling.py` replays the same cache under frame-dropping policies
+(`uniform:N`, `window:START:END` in seconds, `burst:LEN:PROB:SEED`) next to a
+`full` baseline, one sequence per report. A dropped frame becomes a missing
+frame: the original clock is kept, no box is repeated and absence is never
+turned into an empty detection. `detector_calls_avoided_proxy` counts observed
+frames the policy would not hand to a detector; it is a cost proxy, not a
+speedup. A frozen-detection replay cannot show how a detector or tracker would
+behave at another input rate. The bundled fixture exercises the harness only;
+no policy comparison on real footage is claimed.
+
+```powershell
+.venv\Scripts\python.exe scripts/evaluate_sampling.py tests/fixtures/recorded/synthetic-deposit/manifest.json --policy uniform:5 --policy window:4:12 --output outputs/sampling-synthetic-01
+```
+
 Start with the example manifest when preparing a real sequence. Schema version 1
 requires all of the following:
 
