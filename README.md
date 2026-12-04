@@ -32,7 +32,7 @@ uv sync
 uv run python -m custody_watch demo
 ```
 
-Then open `http://127.0.0.1:8766` (extra arguments after `demo` pass through to `scripts/serve_multicamera.py`, for example `--port`). `uv sync` installs the project's declared dependencies, including Ultralytics and its PyTorch requirement, so the first install is large even though the demo itself loads no detector. A fresh-clone install has not been re-verified for this README. Other subcommands (`watch`, `serve`, `replay`, `lab`, `evaluate`) are listed in [Running it](#running-it); analysing a real video additionally needs detector weights and a ground-plane calibration.
+Then open `http://127.0.0.1:8766` (extra arguments after `demo` pass through to the `lab` command, for example `--port`). `uv sync` installs the project's declared dependencies, including Ultralytics and its PyTorch requirement, so the first install is large even though the demo itself loads no detector. A fresh-clone install has not been re-verified for this README. Other subcommands (`watch`, `serve`, `replay`, `lab`, `evaluate`) are listed in [Running it](#running-it); analysing a real video additionally needs detector weights and a ground-plane calibration.
 
 ## What this is
 
@@ -73,21 +73,20 @@ Four principles carry the design:
 
 ## Running it
 
-One entry point wraps the scripts below (from a checkout; arguments pass
-through untouched, so `serve --help` shows the script's own help):
+One entry point, `custody-watch` (also `python -m custody_watch`), runs the commands below from the installed package or from a checkout. The code lives in `custody_watch.comandos`; the `scripts/*.py` files named here are thin shims that still work. Arguments pass through untouched, so `serve --help` shows the command's own help:
 
 ```powershell
 .venv\Scripts\python.exe -m custody_watch demo   # synthetic lab, no weights, video or GPU
 ```
 
-| Subcommand | Script |
+| Subcommand | Shim in `scripts/` |
 | --- | --- |
 | `watch` | `scripts/watch_video.py` |
 | `serve` | `scripts/serve.py` |
 | `replay` | `scripts/replay_multicamera.py` |
 | `lab` | `scripts/serve_multicamera.py` |
 | `evaluate` | `scripts/evaluate_recorded.py` |
-| `demo` | `lab` on `tests/fixtures/multicamera/two-cameras/registry.json` |
+| `demo` | `lab` on the synthetic two-camera fixture (`tests/fixtures/multicamera/two-cameras/registry.json`, shipped inside the wheel as `custody_watch/demo/`) |
 
 The web panel currently handles one source. An offline camera registry and
 synchronized prediction replay now provide the first part of a virtual

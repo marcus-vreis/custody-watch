@@ -1,22 +1,18 @@
 """Montagem da fonte sem abrir câmera nem instanciar detector real."""
 
 import argparse
-import importlib.util
 import secrets
 import sys
 import threading
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from custody_watch.acesso import TOKEN_ENV
+from custody_watch.comandos import serve as comandos_serve
 from custody_watch.painel import Painel
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "serve.py"
-SPEC = importlib.util.spec_from_file_location("custody_serve_script", SCRIPT)
-serve = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(serve)
+serve = comandos_serve
 
 
 def test_anuncio_mascara_credenciais_e_query_da_fonte(capsys):
