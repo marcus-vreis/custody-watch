@@ -122,8 +122,9 @@ def test_falha_de_inicializacao_fecha_journal_sem_expor_caminho(tmp_path, monkey
         "TerminalBagArchive",
         fail if stage == "create" else lambda *a: SimpleNamespace(claim=fail),
     )
+    args = args_for(tmp_path)
     with pytest.raises(OSError, match="arquivo terminal") as caught:
-        serve._session(args_for(tmp_path), PLANO, Config())
+        serve._session(args, PLANO, Config())
     assert "secret-path" not in str(caught.value)
     (directory,) = tmp_path.iterdir()
     records = list(iter_journal(directory))
@@ -265,7 +266,8 @@ def test_telemetria_nao_espera_gravacao_bloqueada(tmp_path, monkeypatch):
         if reader.ident is not None:
             reader.join(3)
         writer.close()
-    assert not worker.is_alive() and not reader.is_alive()
+    assert not worker.is_alive()
+    assert not reader.is_alive()
     assert not failures
     assert session.retention_status()["archived_bags"] == 1
 

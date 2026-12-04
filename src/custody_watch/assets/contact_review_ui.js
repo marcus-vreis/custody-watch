@@ -87,9 +87,13 @@ class ContactReviewUI {
     this.resetFields();
     const track = this.context?.tracks.find(item => item.local_track_id === this.id());
     const reasons = {ground_contact_unknown:"Contato no chão desconhecido", image_border:"Caixa toca a borda inferior", no_common_frame:"Sem referencial comum"};
-    this.$("contact-details").textContent = track
-      ? `ID local #${track.local_track_id} · bbox ${JSON.stringify(track.bbox)} px · projeção da bbox ${track.projected_position_m === null ? "indisponível" : `${JSON.stringify(track.projected_position_m)} m`} · ${reasons[track.position_status] || "Posição não qualificada"}.`
-      : "Selecione um ID para ver caixa e projeção diagnóstica.";
+    let details = "Selecione um ID para ver caixa e projeção diagnóstica.";
+    if (track) {
+      let projection = "indisponível";
+      if (track.projected_position_m !== null) projection = JSON.stringify(track.projected_position_m) + " m";
+      details = `ID local #${track.local_track_id} · bbox ${JSON.stringify(track.bbox)} px · projeção da bbox ${projection} · ${reasons[track.position_status] || "Posição não qualificada"}.`;
+    }
+    this.$("contact-details").textContent = details;
     const saved = this.context && this.store?.get(this.context, this.id());
     if (saved) {
       this.$("contact-status").value = saved.status;

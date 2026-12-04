@@ -61,13 +61,9 @@ class BagRegistry:
             raise ValueError("expirar aliases exige arquivo terminal")
         if alias_idle_s is not None and not (math.isfinite(alias_idle_s) and alias_idle_s > 0):
             raise ValueError("janela de alias ocioso deve ser positiva e finita")
-        self._alias_idle_s = (
-            None
-            if terminal_archive is None
-            else DEFAULT_ALIAS_IDLE_S
-            if alias_idle_s is None
-            else alias_idle_s
-        )
+        self._alias_idle_s: float | None = None
+        if terminal_archive is not None:
+            self._alias_idle_s = DEFAULT_ALIAS_IDLE_S if alias_idle_s is None else alias_idle_s
         self._alias_seen: dict[int, float] = {}
         """Último instante em que cada alias residente foi usado, do mais
         antigo ao mais recente (ordem de inserção). Só com expiração ligada."""
@@ -97,7 +93,12 @@ class BagRegistry:
     def retention_status(self) -> BagRetentionStatus:
         """Contagens confirmadas nesta sessão; sem leitura de disco/histórico."""
         enabled = self._archive is not None
-        state = "failed" if self._archive_failed else "ready" if enabled else "disabled"
+        if self._archive_failed:
+            state = "failed"
+        elif enabled:
+            state = "ready"
+        else:
+            state = "disabled"
         return BagRetentionStatus(
             enabled,
             state,
