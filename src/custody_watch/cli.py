@@ -1,36 +1,53 @@
-"""Porta de entrada única: despacha para os scripts em ``scripts/``.
+"""Porta de entrada única: despacha para ``custody_watch.comandos``.
 
-Não importa cv2/ultralytics/torch: ``--help`` precisa ser instantâneo. Os
-scripts rodam via ``runpy`` com o ``sys.argv`` original deles, então a ajuda
-de cada subcomando é a do próprio script.
+Não importa cv2/ultralytics/torch: ``--help`` precisa ser instantâneo. Cada
+módulo de comando só é importado quando o subcomando é chamado, com o
+``sys.argv`` dele, então a ajuda de cada subcomando é a do próprio comando.
 """
 
-import runpy
 import sys
-from importlib import metadata
+from importlib import import_module, metadata
 from pathlib import Path
 
-# Em instalação por wheel este diretório não existe; ver _executa.
-SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "scripts"
-DEMO_REGISTRY = (
-    Path(__file__).resolve().parents[2]
-    / "tests"
-    / "fixtures"
-    / "multicamera"
-    / "two-cameras"
-    / "registry.json"
+_PACOTE = Path(__file__).resolve().parent
+# Dentro do wheel o hatch copia o fixture para ``demo/``; no checkout ele fica em tests/.
+_DEMO_NO_PACOTE = _PACOTE / "demo" / "two-cameras" / "registry.json"
+_DEMO_NO_CHECKOUT = (
+    _PACOTE.parents[1] / "tests" / "fixtures" / "multicamera" / "two-cameras" / "registry.json"
 )
+DEMO_REGISTRY = _DEMO_NO_PACOTE if _DEMO_NO_PACOTE.is_file() else _DEMO_NO_CHECKOUT
 
-# nome -> (script, descrição)
+# nome -> (módulo com main(), descrição)
 SUBCOMANDOS: dict[str, tuple[str, str]] = {
-    "watch": ("watch_video.py", "analisa um vídeo e mostra a custódia de bagagem"),
-    "serve": ("serve.py", "painel web para uma fonte de vídeo"),
-    "replay": ("replay_multicamera.py", "reproduz o cadastro multicâmera offline e exporta resumo"),
-    "lab": ("serve_multicamera.py", "laboratório multicâmera visual (recebe o cadastro)"),
-    "evaluate": ("evaluate_recorded.py", "avalia predições gravadas contra o gabarito"),
-    "demo": ("serve_multicamera.py", "laboratório multicâmera com o fixture sintético, sem GPU"),
-    "webhook": ("export_webhook.py", "entrega eventos do journal a um webhook (processo à parte)"),
-    "purge": ("purge_journal.py", "aplica política explícita de retenção ao journal"),
+    "watch": (
+        "custody_watch.comandos.watch_video",
+        "analisa um vídeo e mostra a custódia de bagagem",
+    ),
+    "serve": ("custody_watch.comandos.serve", "painel web para uma fonte de vídeo"),
+    "replay": (
+        "custody_watch.comandos.replay_multicamera",
+        "reproduz o cadastro multicâmera offline e exporta resumo",
+    ),
+    "lab": (
+        "custody_watch.comandos.serve_multicamera",
+        "laboratório multicâmera visual (recebe o cadastro)",
+    ),
+    "evaluate": (
+        "custody_watch.comandos.evaluate_recorded",
+        "avalia predições gravadas contra o gabarito",
+    ),
+    "demo": (
+        "custody_watch.comandos.serve_multicamera",
+        "laboratório multicâmera com o fixture sintético, sem GPU",
+    ),
+    "webhook": (
+        "custody_watch.comandos.export_webhook",
+        "entrega eventos do journal a um webhook (processo à parte)",
+    ),
+    "purge": (
+        "custody_watch.journal_retention",
+        "aplica política explícita de retenção ao journal",
+    ),
 }
 
 
@@ -62,21 +79,16 @@ def _codigo_de_saida(exc: SystemExit) -> int:
     return 1
 
 
-def _executa(script: Path, argumentos: list[str]) -> int:
-    if not script.is_file():
-        return _erro(
-            f"script não encontrado: {script}. A pasta scripts/ só existe em um "
-            "checkout do repositório (não vem na instalação por wheel)."
-        )
+def _executa(nome: str, modulo: str, argumentos: list[str]) -> int:
+    comando = import_module(modulo)
     anterior = sys.argv
-    sys.argv = [str(script), *argumentos]
+    sys.argv = [f"custody-watch {nome}", *argumentos]
     try:
-        runpy.run_path(str(script), run_name="__main__")
+        return comando.main()
     except SystemExit as exc:
         return _codigo_de_saida(exc)
     finally:
         sys.argv = anterior
-    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -94,4 +106,4 @@ def main(argv: list[str] | None = None) -> int:
         if not DEMO_REGISTRY.is_file():
             return _erro(f"demo indisponível: fixture ausente em {DEMO_REGISTRY}")
         resto = [str(DEMO_REGISTRY), *resto]
-    return _executa(SCRIPTS_DIR / SUBCOMANDOS[nome][0], resto)
+    return _executa(nome, SUBCOMANDOS[nome][0], resto)

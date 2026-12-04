@@ -5,23 +5,19 @@ laboratório com o Host dele; a recusa tem de sair antes de qualquer rota.
 """
 
 import http.client
-import importlib.util
 import socket
 import threading
-from pathlib import Path
 
 import pytest
 
 from custody_watch.camera_registry import load_camera_registry
+from custody_watch.comandos import serve_multicamera as comandos_lab
 from custody_watch.multicamera_media import FrameImages
 from custody_watch.multicamera_server import ReplayServer
 from custody_watch.multicamera_view import ReplayView
 from tests.multicamera_fixture import make_registry
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "serve_multicamera.py"
-SPEC = importlib.util.spec_from_file_location("custody_serve_multicamera_script", SCRIPT)
-lab = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(lab)
+lab = comandos_lab
 
 ROTAS = ["/", "/api/config", "/api/state?t=0"]
 

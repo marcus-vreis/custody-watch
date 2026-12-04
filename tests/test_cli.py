@@ -1,8 +1,11 @@
-"""CLI unificada: despacho para scripts/ sem importar dependências pesadas."""
+"""CLI unificada: despacho para custody_watch.comandos, sem arquivo fora do pacote."""
 
 import subprocess
 import sys
+import tomllib
+from importlib import import_module
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -10,26 +13,30 @@ from custody_watch import cli
 
 RAIZ = Path(__file__).resolve().parents[1]
 SUBCOMANDOS = {
-    "watch": "watch_video.py",
-    "serve": "serve.py",
-    "replay": "replay_multicamera.py",
-    "lab": "serve_multicamera.py",
-    "evaluate": "evaluate_recorded.py",
-    "webhook": "export_webhook.py",
-    "purge": "purge_journal.py",
+    "watch": "custody_watch.comandos.watch_video",
+    "serve": "custody_watch.comandos.serve",
+    "replay": "custody_watch.comandos.replay_multicamera",
+    "lab": "custody_watch.comandos.serve_multicamera",
+    "evaluate": "custody_watch.comandos.evaluate_recorded",
+    "webhook": "custody_watch.comandos.export_webhook",
+    "purge": "custody_watch.journal_retention",
 }
+PACOTE = Path(cli.__file__).resolve().parent
 
 
 @pytest.fixture
 def chamadas(monkeypatch):
-    """Substitui runpy.run_path e registra path, run_name e sys.argv."""
+    """Substitui import_module por um módulo falso e registra módulo e sys.argv."""
     registro = []
 
-    def falso(path, run_name=None):
-        registro.append({"path": Path(path), "run_name": run_name, "argv": list(sys.argv)})
-        return {}
+    def importa(nome):
+        def main():
+            registro.append({"modulo": nome, "argv": list(sys.argv)})
+            return 0
 
-    monkeypatch.setattr(cli.runpy, "run_path", falso)
+        return SimpleNamespace(main=main)
+
+    monkeypatch.setattr(cli, "import_module", importa)
     return registro
 
 
@@ -52,13 +59,12 @@ def test_subcomando_desconhecido_falha_com_mensagem(capsys):
     assert "inexistente" in erro
 
 
-@pytest.mark.parametrize(("nome", "script"), SUBCOMANDOS.items())
-def test_argumentos_sao_repassados_intactos(chamadas, nome, script):
+@pytest.mark.parametrize(("nome", "modulo"), SUBCOMANDOS.items())
+def test_argumentos_sao_repassados_intactos(chamadas, nome, modulo):
     assert cli.main([nome, "--port", "9", "entrada.json", "--flag"]) == 0
     (chamada,) = chamadas
-    assert chamada["path"] == RAIZ / "scripts" / script
-    assert chamada["run_name"] == "__main__"
-    assert chamada["argv"] == [str(chamada["path"]), "--port", "9", "entrada.json", "--flag"]
+    assert chamada["modulo"] == modulo
+    assert chamada["argv"] == [f"custody-watch {nome}", "--port", "9", "entrada.json", "--flag"]
 
 
 @pytest.mark.parametrize("nome", ["serve", "lab", "demo"])
@@ -79,59 +85,94 @@ def test_sys_argv_restaurado_apos_execucao(chamadas):
     assert sys.argv == antes
 
 
-def test_sys_argv_restaurado_mesmo_com_excecao(monkeypatch):
-    def explode(path, run_name=None):
-        raise RuntimeError("falha do script")
+def _com_main(monkeypatch, main):
+    monkeypatch.setattr(cli, "import_module", lambda nome: SimpleNamespace(main=main))
 
-    monkeypatch.setattr(cli.runpy, "run_path", explode)
+
+def test_sys_argv_restaurado_mesmo_com_excecao(monkeypatch):
+    def explode():
+        raise RuntimeError("falha do comando")
+
+    _com_main(monkeypatch, explode)
     antes = list(sys.argv)
     with pytest.raises(RuntimeError):
         cli.main(["serve"])
     assert sys.argv == antes
 
 
-def test_system_exit_do_script_vira_codigo_de_retorno(monkeypatch):
-    def sai(path, run_name=None):
+def test_system_exit_do_comando_vira_codigo_de_retorno(monkeypatch):
+    def sai():
         raise SystemExit(3)
 
-    monkeypatch.setattr(cli.runpy, "run_path", sai)
+    _com_main(monkeypatch, sai)
     assert cli.main(["serve"]) == 3
 
 
 def test_system_exit_sem_codigo_vira_zero(monkeypatch):
-    def sai(path, run_name=None):
+    def sai():
         raise SystemExit
 
-    monkeypatch.setattr(cli.runpy, "run_path", sai)
+    _com_main(monkeypatch, sai)
     assert cli.main(["serve"]) == 0
 
 
 def test_system_exit_com_mensagem_vira_um(monkeypatch, capsys):
-    def sai(path, run_name=None):
+    def sai():
         raise SystemExit("motivo")
 
-    monkeypatch.setattr(cli.runpy, "run_path", sai)
+    _com_main(monkeypatch, sai)
     assert cli.main(["serve"]) == 1
     assert "motivo" in capsys.readouterr().err
-
-
-def test_ausencia_de_scripts_vira_codigo_2_com_mensagem(monkeypatch, tmp_path, chamadas, capsys):
-    monkeypatch.setattr(cli, "SCRIPTS_DIR", tmp_path / "nao-existe")
-    assert cli.main(["serve"]) == 2
-    erro = capsys.readouterr().err
-    assert "scripts" in erro
-    assert "Traceback" not in erro
-    assert chamadas == []
 
 
 def test_demo_resolve_cadastro_do_fixture_existente(chamadas):
     assert cli.main(["demo", "--port", "9999"]) == 0
     (chamada,) = chamadas
-    assert chamada["path"] == RAIZ / "scripts" / "serve_multicamera.py"
+    assert chamada["modulo"] == "custody_watch.comandos.serve_multicamera"
     registry = Path(chamada["argv"][1])
     assert registry == RAIZ / "tests" / "fixtures" / "multicamera" / "two-cameras" / "registry.json"
     assert registry.is_file()
     assert chamada["argv"][2:] == ["--port", "9999"]
+
+
+def test_subcomandos_cobrem_so_modulos_dentro_do_pacote():
+    """Nenhum subcomando pode apontar para código fora de src/custody_watch."""
+    for nome, (modulo, _) in cli.SUBCOMANDOS.items():
+        assert modulo.startswith("custody_watch."), nome
+        arquivo = Path(import_module(modulo).__file__).resolve()
+        assert PACOTE in arquivo.parents, (nome, arquivo)
+        assert callable(import_module(modulo).main), nome
+
+
+def test_pacote_nao_referencia_scripts_nem_tests_em_tempo_de_execucao():
+    """Em wheel não há scripts/ nem tests/: código do pacote não pode depender deles."""
+    for arquivo in PACOTE.rglob("*.py"):
+        texto = arquivo.read_text(encoding="utf-8")
+        assert '"scripts"' not in texto, arquivo.name
+        # cli.py cita tests/ só no fallback do fixture, usado no checkout.
+        if arquivo.name != "cli.py":
+            assert '"tests"' not in texto, arquivo.name
+
+
+def test_wheel_leva_o_fixture_do_demo_para_onde_o_cli_procura():
+    pyproject = tomllib.loads((RAIZ / "pyproject.toml").read_text(encoding="utf-8"))
+    inclui = pyproject["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
+    destino = Path(inclui["tests/fixtures/multicamera/two-cameras"])
+    assert (RAIZ / destino / "registry.json").parent.name == "two-cameras"
+    assert destino == Path("src/custody_watch/demo/two-cameras")
+    assert cli._DEMO_NO_PACOTE == PACOTE / "demo" / "two-cameras" / "registry.json"
+    assert (RAIZ / "tests/fixtures/multicamera/two-cameras/registry.json").is_file()
+
+
+@pytest.mark.parametrize("nome", [*SUBCOMANDOS, "demo"])
+def test_help_roda_de_outro_diretorio_sem_o_checkout(tmp_path, nome):
+    """Em subprocesso isolado do cwd: só o pacote importado pode ser necessário."""
+    codigo = f"import sys; from custody_watch.cli import main; sys.exit(main([{nome!r}, '--help']))"
+    resultado = subprocess.run(
+        [sys.executable, "-c", codigo], cwd=tmp_path, capture_output=True, text=True, timeout=120
+    )
+    assert resultado.returncode == 0, resultado.stderr
+    assert "usage" in resultado.stdout.lower() or "uso" in resultado.stdout.lower()
 
 
 def test_demo_sem_fixture_vira_codigo_2(monkeypatch, tmp_path, chamadas, capsys):

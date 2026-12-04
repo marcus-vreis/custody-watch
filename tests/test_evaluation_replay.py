@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -178,7 +179,7 @@ def test_cli_cpu_exporta_json_eventos_e_csv_sem_sobrescrever(tmp_path):
     script = Path(__file__).resolve().parents[1] / "scripts" / "evaluate_recorded.py"
     command = [sys.executable, str(script), str(path), "--output", str(output)]
 
-    result = subprocess.run(command, capture_output=True, text=True)
+    result = subprocess.run(command, capture_output=True, text=True, cwd=tmp_path)
 
     assert result.returncode == 0, result.stderr
     report = json.loads((output / "summary.json").read_text(encoding="utf-8"))
@@ -186,7 +187,7 @@ def test_cli_cpu_exporta_json_eventos_e_csv_sem_sobrescrever(tmp_path):
     assert (output / "events.jsonl").read_text().count('"kind"') == len(report["events"])
     assert "bag_unattended" in (output / "metrics.csv").read_text()
     before = (output / "summary.json").read_bytes()
-    repeated = subprocess.run(command, capture_output=True, text=True)
+    repeated = subprocess.run(command, capture_output=True, text=True, cwd=tmp_path)
     assert repeated.returncode == 1
     assert (output / "summary.json").read_bytes() == before
 
@@ -201,6 +202,7 @@ def test_cli_hash_invalido_nao_cria_relatorio(tmp_path):
         [sys.executable, str(script), str(path), "--output", str(output)],
         capture_output=True,
         text=True,
+        cwd=tmp_path,
     )
 
     assert result.returncode == 1
@@ -229,3 +231,24 @@ def test_cli_controle_exporta_resultados_e_sai_com_recusa_explicita(tmp_path):
     report = json.loads((output / "summary.json").read_text(encoding="utf-8"))
     assert report["metrics"]["bag_unattended"]["spurious"] == 1
     assert report["metrics"]["bag_unattended"]["operating_point"] is None
+
+
+def test_cli_recusa_output_fora_do_diretorio_de_trabalho(tmp_path):
+    path = make_recording(tmp_path / "inputs")
+    trabalho = tmp_path / "trabalho"
+    trabalho.mkdir()
+    fora = tmp_path / "fora"
+    script = Path(__file__).resolve().parents[1] / "scripts" / "evaluate_recorded.py"
+
+    result = subprocess.run(
+        [sys.executable, str(script), str(path), "--output", str(fora)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        cwd=trabalho,
+    )
+
+    assert result.returncode == 1
+    assert "fora do diretório de trabalho" in result.stderr
+    assert not fora.exists()
