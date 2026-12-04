@@ -58,7 +58,8 @@ function inspectionFacts(target) {
 
 // A posição é sempre incerta ("?"): a projeção não tem contato verificado com o chão.
 function trackLabel(cameraId, track, old) {
-  return `${cameraId} · #${track.track_key.local_track_id} · ?${old ? ` · há ${formatSeconds(track.age_s)}` : ""}`;
+  const age = old ? ` · há ${formatSeconds(track.age_s)}` : "";
+  return `${cameraId} · #${track.track_key.local_track_id} · ?${age}`;
 }
 
 function trackTitle(track, label) {
