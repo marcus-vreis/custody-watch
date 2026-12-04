@@ -9,48 +9,15 @@ quando alguém pede o grupo dele. Sem arquivo nada muda.
 """
 
 import sqlite3
-import sys
-from dataclasses import replace
-from pathlib import Path
 
 import pytest
 
 from custody_watch.config import Config
 from custody_watch.events import EventLog
 from custody_watch.orchestrator import LiveSession
-from custody_watch.scenario_model import identity_plane
-from custody_watch.scenarios import build_scenarios
 from custody_watch.terminal_bag_archive import TerminalBagArchive
 from custody_watch.types import Bond, Party
-
-sys.path.insert(0, str(Path(__file__).parent))
-from test_estado_encerrado import (  # noqa: E402
-    CICLOS,
-    _cenas_encadeadas,
-    _observavel,
-    _plano_sintetico,
-    _roda,
-    _sintetico,
-)
-
-
-def _pessoas_que_voltam(fps=10.0, folga_s=40.0, voltas=2):
-    """Os cenários repetidos com os MESMOS ids de pessoa e bagagens novas: cada
-    dono, acompanhante e estranho volta à cena depois de ficar ocioso."""
-    inicio, volta_bag = 0.0, 0
-    for _ in range(voltas):
-        for cena in build_scenarios():
-            ultimo = inicio
-            for t, tracked in cena.frames(fps):
-                ultimo = round(inicio + t, 9)
-                yield (
-                    ultimo,
-                    [
-                        d if d.cls == "person" else replace(d, track_id=d.track_id + volta_bag)
-                        for d in tracked
-                    ],
-                )
-            inicio, volta_bag = round(ultimo + folga_s, 9), volta_bag + 1000
+from tests.sessoes_192 import CENAS, CICLOS, observavel, plano_sintetico, roda, sintetico
 
 
 def _grupos(sessao):
@@ -70,13 +37,14 @@ def _grupos(sessao):
 
 
 def test_sem_arquivo_grupos_crescem_como_antes():
-    s = _roda(_sintetico(), _plano_sintetico())._s
+    s = roda(sintetico(), plano_sintetico())._s
     assert len(s.parties._parties) >= CICLOS - 2
     assert s.pessoas_vistas == {}
 
 
 def test_com_arquivo_grupos_tem_teto(tmp_path):
-    sessao = _roda(_sintetico(), _plano_sintetico(), tmp_path)
+    archive = TerminalBagArchive(tmp_path / "terminal.sqlite")
+    sessao = roda(sintetico(), plano_sintetico(), archive)
     s = sessao._s
     donos = {b.owner_party for b in s.registry.unresolved()}
     # Na RAM: só grupo dono de custódia aberta ou com alguém visto na janela.
@@ -91,17 +59,11 @@ def test_com_arquivo_grupos_tem_teto(tmp_path):
     assert len(grupos) > len(s.parties._parties)
 
 
-@pytest.mark.parametrize("cena", ["sintetico", "cenarios", "pessoas_que_voltam"])
-def test_com_arquivo_eventos_grupos_e_identidades_identicos(tmp_path, cena):
-    quadros, plano = {
-        "sintetico": lambda: (list(_sintetico(100 * 30)), _plano_sintetico()),
-        "cenarios": lambda: (list(_cenas_encadeadas()), identity_plane()),
-        "pessoas_que_voltam": lambda: (list(_pessoas_que_voltam()), identity_plane()),
-    }[cena]()
-    base = _roda(quadros, plano)
-    arquivada = _roda(quadros, plano, tmp_path, alias_idle_s=5.0)
+@pytest.mark.parametrize("cena", CENAS)
+def test_com_arquivo_eventos_grupos_e_identidades_identicos(sessoes_192, cena):
+    base, arquivada = sessoes_192.base(cena), sessoes_192.arquivada(cena)
 
-    assert _observavel(arquivada) == _observavel(base)
+    assert observavel(arquivada) == observavel(base)
     # Mesmos grupos, ids, membros e vínculos, estejam na RAM ou no disco.
     assert _grupos(arquivada) == _grupos(base)
     assert arquivada._s.parties._next_id == base._s.parties._next_id
@@ -109,38 +71,27 @@ def test_com_arquivo_eventos_grupos_e_identidades_identicos(tmp_path, cena):
     assert len(arquivada._s.parties._parties) < len(base._s.parties._parties)
 
 
-def test_membro_que_volta_traz_o_grupo_e_dono_nao_ganha_grupo_novo(tmp_path, monkeypatch):
+def test_membro_que_volta_traz_o_grupo_e_dono_nao_ganha_grupo_novo(sessoes_192):
     """Exercita a volta: sem restaurar, o dono que reaparece formaria um grupo
     novo (PARTY_FORMED a mais) e a posse da bagagem nova iria para ele."""
-    quadros = list(_pessoas_que_voltam())
-    base = _roda(quadros, identity_plane())
-    restaurados = []
-    original = TerminalBagArchive.idle_party_of
+    base = sessoes_192.base("pessoas_que_voltam")
+    arquivada = sessoes_192.arquivada("pessoas_que_voltam")
+    s = arquivada._s
 
-    def espia(self, track_id):
-        grupo = original(self, track_id)
-        if grupo is not None:
-            restaurados.append(grupo.party_id)
-        return grupo
-
-    monkeypatch.setattr(TerminalBagArchive, "idle_party_of", espia)
-    arquivada = _roda(quadros, identity_plane(), tmp_path, alias_idle_s=5.0)
-
-    assert restaurados, "nenhum membro voltou para um grupo guardado"
+    assert s.registry._archive.grupos_restaurados > 0, "nenhum membro voltou a um grupo guardado"
     assert [e.to_dict() for e in arquivada.events] == [e.to_dict() for e in base.events]
-    with sqlite3.connect(arquivada._s.registry._archive.path) as conexao:
+    with sqlite3.connect(s.registry._archive.path) as conexao:
         guardados = conexao.execute("SELECT COUNT(*) FROM idle_parties").fetchone()[0]
-    assert guardados + len(arquivada._s.parties._parties) == arquivada._s.parties._next_id - 1
+    assert guardados + len(s.parties._parties) == s.parties._next_id - 1
 
 
-def test_party_of_publico_le_o_grupo_guardado(tmp_path):
-    base = _roda(_sintetico(), _plano_sintetico())
-    arquivada = _roda(_sintetico(), _plano_sintetico(), tmp_path)
+def test_party_of_publico_le_o_grupo_guardado(sessoes_192):
+    base, arquivada = sessoes_192.base("sintetico"), sessoes_192.arquivada("sintetico")
     pessoas = sorted(base._s.linker._windows)
-    assert [arquivada.party_of(p) for p in pessoas] == [base.party_of(p) for p in pessoas]
-    # Ler não traz de volta para a RAM.
     fora = [p for p in pessoas if p not in arquivada._s.parties._party_of]
     assert fora
+    assert [arquivada.party_of(p) for p in pessoas] == [base.party_of(p) for p in pessoas]
+    # Ler não traz de volta para a RAM.
     assert all(p not in arquivada._s.parties._party_of for p in fora)
 
 
@@ -163,11 +114,11 @@ def test_falha_ao_guardar_grupo_preserva_ram_e_bloqueia_a_sessao(tmp_path, monke
     def falha(*_args):
         raise OSError("falha de disco simulada")
 
-    quadros = list(_sintetico(100 * 8))
+    quadros = list(sintetico(100 * 8))
     with monkeypatch.context() as patch:
         patch.setattr(archive, "spill_parties", falha)
         sessao = LiveSession(
-            _plano_sintetico(),
+            plano_sintetico(),
             Config(),
             events=EventLog(max_events=10_000),
             terminal_archive=archive,

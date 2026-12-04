@@ -16,10 +16,11 @@ from dataclasses import asdict
 from pathlib import Path
 from uuid import uuid4
 
-from .types import TERMINAL_BAG_STATES, Bag, BagState, Bond, Party, Point
+from .types import TERMINAL_BAG_STATES, Bag, BagState, Bond, Observation, Party, Point
 
-SCHEMA_VERSION = 3
-"""1: snapshots e tombstones; 2: aliases ociosos (#30); 3: grupos ociosos (#192)."""
+SCHEMA_VERSION = 4
+"""1: snapshots e tombstones; 2: aliases ociosos (#30); 3: grupos ociosos (#192);
+4: última observação de track ocioso no portão de plausibilidade (#192)."""
 
 
 class TerminalArchiveUnavailable(OSError):
@@ -41,6 +42,10 @@ class TerminalBagArchive:
     `idle_parties` são grupos (#192) sem bagagem aberta e com todos os membros
     fora de quadro além da janela de ociosidade: id do grupo, ids dos membros e
     força do vínculo. Voltam para a RAM, e saem daqui, quando um membro reaparece.
+
+    `idle_gate` guarda a última observação aceita (classe, posição no chão e
+    instante) de track sem uso além da mesma janela; volta ao portão de
+    plausibilidade na próxima observação daquele track.
     """
 
     def __init__(self, path: Path | str) -> None:
@@ -61,6 +66,7 @@ class TerminalBagArchive:
                 "CREATE TABLE idle_party_members (track_id TEXT PRIMARY KEY, "
                 "party_id TEXT NOT NULL REFERENCES idle_parties(party_id));"
                 "CREATE INDEX idle_party_members_party ON idle_party_members(party_id);"
+                "CREATE TABLE idle_gate (track_id TEXT PRIMARY KEY, payload TEXT NOT NULL);"
                 "CREATE TABLE metadata (namespace TEXT NOT NULL);"
                 f"PRAGMA user_version={SCHEMA_VERSION};"
             )
@@ -169,6 +175,44 @@ class TerminalBagArchive:
         if str(party.party_id) != row[0] or track_id not in party.members:
             raise ValueError("grupo ocioso inválido")
         return party
+
+    def spill_observations(self, observations: list[Observation]) -> None:
+        """Guarda a última observação de tracks ociosos do portão, numa transação."""
+        with self._connection() as connection:
+            connection.executemany(
+                "INSERT INTO idle_gate VALUES (?, ?)",
+                [
+                    (
+                        str(o.track_id),
+                        json.dumps(
+                            {"cls": o.cls, "x": o.position.x, "y": o.position.y, "t": o.t},
+                            allow_nan=False,
+                        ),
+                    )
+                    for o in observations
+                ],
+            )
+
+    def idle_observation(self, track_id: int) -> Observation | None:
+        """A observação guardada do track, se houver; só leitura."""
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT payload FROM idle_gate WHERE track_id=?", (str(track_id),)
+            ).fetchone()
+        if row is None:
+            return None
+        payload = json.loads(row[0])
+        return Observation(
+            track_id, payload["cls"], Point(payload["x"], payload["y"]), payload["t"]
+        )
+
+    def unspill_observation(self, track_id: int) -> None:
+        """Esquece a observação guardada, que voltou à RAM do portão."""
+        with self._connection() as connection:
+            if not connection.execute(
+                "DELETE FROM idle_gate WHERE track_id=?", (str(track_id),)
+            ).rowcount:
+                raise ValueError("observação ociosa ausente do arquivo")
 
     def unspill_party(self, party_id: int) -> None:
         """Esquece o grupo ocioso, que voltou à RAM."""

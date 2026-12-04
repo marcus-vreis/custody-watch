@@ -31,7 +31,8 @@ RETENTION = {
     "history_identities": "sessão inteira sem arquivo; com arquivo opt-in, ausente além de "
     "history_window_s e party.max_gap_s sai (#192)",
     "history_samples": "history_window_s por identidade observada, sem poda global de ausentes",
-    "gate_tracks": "sessão inteira; última observação por raw_id, usada em velocidade plausível",
+    "gate_tracks": "última observação por raw_id, usada em velocidade plausível; com arquivo "
+    "opt-in, track sem uso além de alias_idle_s vai para o disco e volta ao reaparecer (#192)",
     "flag_people": "sessão inteira; drop pode deixar chave vazia, fila consulta identidades",
     "flags": "decaimento de score não expira registros; drop remove relação pessoa/bag",
     "groups": "sessão inteira sem arquivo; com arquivo opt-in, grupo sem custódia aberta e "

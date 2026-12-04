@@ -6,9 +6,10 @@ A partir daqui nada mais fala em pixels.
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import cv2
 
@@ -177,15 +178,57 @@ class PlausibilityGate:
     observações.
 
     Guarda estado por track e é descartado ao fim da sessão.
+
+    Com `archive_call` (o arquivo terminal opt-in da sessão, #192), a
+    observação de track sem uso há mais que a janela sai da RAM por `expire` e
+    volta na próxima observação daquele track, antes da decisão: a regra é a
+    mesma de quem guarda tudo. `_last` fica em ordem de uso, do mais antigo ao
+    mais recente.
     """
 
-    def __init__(self, max_speed_ms: float = MAX_OBSERVATION_SPEED_MS) -> None:
+    def __init__(
+        self,
+        max_speed_ms: float = MAX_OBSERVATION_SPEED_MS,
+        *,
+        archive_call: Callable[..., Any] | None = None,
+    ) -> None:
         self._max_speed_ms = max_speed_ms
         self._last: dict[int, Observation] = {}
+        self._archive_call = archive_call
         self.rejected = 0
 
+    def _anterior(self, track_id: int) -> Observation | None:
+        anterior = self._last.get(track_id)
+        if anterior is not None or self._archive_call is None:
+            return anterior
+        anterior = self._archive_call("idle_observation", track_id)
+        if anterior is not None:
+            # RAM antes de apagar do disco: a observação nunca fica sem lugar.
+            self._last[track_id] = anterior
+            self._archive_call("unspill_observation", track_id)
+        return anterior
+
+    def expire(self, cutoff: float) -> int:
+        """Leva ao arquivo as observações anteriores a `cutoff`; devolve quantas.
+
+        Sem arquivo é operação nula. A RAM só é liberada depois da gravação.
+        """
+        if self._archive_call is None:
+            return 0
+        ociosas = []
+        for observation in self._last.values():
+            if observation.t >= cutoff:
+                break
+            ociosas.append(observation)
+        if not ociosas:
+            return 0
+        self._archive_call("spill_observations", ociosas)
+        for observation in ociosas:
+            del self._last[observation.track_id]
+        return len(ociosas)
+
     def accept(self, observation: Observation) -> bool:
-        anterior = self._last.get(observation.track_id)
+        anterior = self._anterior(observation.track_id)
         if anterior is not None and observation.t > anterior.t:
             velocidade = anterior.position.distance_to(observation.position) / (
                 observation.t - anterior.t
@@ -197,6 +240,7 @@ class PlausibilityGate:
                 self.rejected += 1
                 return False
 
+        self._last.pop(observation.track_id, None)
         self._last[observation.track_id] = observation
         return True
 
