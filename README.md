@@ -576,6 +576,9 @@ A group that owns no open bag and whose members have all been out of view for
 `alias_idle_s` goes to the same SQLite file (group ID, member IDs and bonds) and
 comes back, with the same ID and bonds, when a member reappears or a deposit
 needs that person's group; `LiveSession.party_of` reads it from disk.
+Likewise, the speed plausibility gate's last observation of a track unseen for
+`alias_idle_s` (class, ground position, timestamp) goes to that file and comes
+back on the track's next observation, before the check runs.
 
 `get`, `get_by_track`, `links` and `all` retain access to archived records.
 Archived bags are **detached historical snapshots**: terminal state, owner,

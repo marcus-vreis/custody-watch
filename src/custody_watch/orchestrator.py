@@ -334,7 +334,10 @@ class _Session:
             config.registry, terminal_archive=terminal_archive, alias_idle_s=alias_idle_s
         )
         self.linker = TrackLinker(config.reid)
-        self.gate = PlausibilityGate(config.pipeline.max_observation_speed_ms)
+        self.gate = PlausibilityGate(
+            config.pipeline.max_observation_speed_ms,
+            archive_call=self.registry.archive_call if self.registry.archiving else None,
+        )
 
         self.history: dict[int, list[Observation]] = {}
         self.missing: dict[int, _Ausencia] = {}
@@ -1382,6 +1385,8 @@ class LiveSession:
         s.registry.expire_idle_aliases(s.t)
         s.esquece_estado_encerrado()
         s.guarda_grupos_ociosos()
+        if s.registry.archiving:
+            s.gate.expire(s.t - s.registry.idle_s)
 
     @property
     def t(self) -> float:
