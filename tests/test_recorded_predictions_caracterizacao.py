@@ -6,7 +6,6 @@ falhar com o mesmo texto, na mesma etapa, antes e depois da refatoração.
 
 import hashlib
 import json
-import os
 
 import pytest
 
@@ -501,24 +500,50 @@ def test_ordem_dentro_da_referencia(tmp_path):
         assert str(error) == steps[start][1]
 
 
-def test_path_com_raiz_posix_depende_da_plataforma(tmp_path):
-    # Comportamento atual, travado como está: no Windows "/x" não é absoluto para
-    # Path nem tem drive, e a junção com a base sai do diretório do manifesto.
-    # Registrado como achado separado; não corrigido nesta refatoração.
-    error = _manifest_error(tmp_path, _set("predictions", "path", "/abs/predictions.jsonl"))
+# Contrato do #177 (mudou de propósito; substitui os testes que travavam o comportamento
+# antigo): a referência tem de ficar dentro do diretório do manifesto, igual em qualquer
+# plataforma.
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        ("/abs/predictions.jsonl", "use path relativo ao manifesto"),
+        ("//host/share/x.jsonl", "use path relativo ao manifesto"),
+        (r"\\host\share\x.jsonl", "use path relativo ao manifesto"),
+        ("../predictions.jsonl", "path fora do diretório do manifesto"),
+        ("sub/../../predictions.jsonl", "path fora do diretório do manifesto"),
+        (r"..\predictions.jsonl", "path fora do diretório do manifesto"),
+    ],
+    ids=[
+        "raiz-posix",
+        "unc-barras",
+        "unc-invertidas",
+        "sobe",
+        "sobe-apos-descer",
+        "sobe-invertida",
+    ],
+)
+def test_referencia_fora_do_manifesto_recusada_em_qualquer_plataforma(tmp_path, value, message):
+    error = _manifest_error(tmp_path, _set("predictions", "path", value))
 
-    expected = "arquivo não encontrado" if os.name == "nt" else "use path relativo ao manifesto"
-    assert str(error) == f"predictions: {expected}"
+    assert str(error) == f"predictions: {message}"
 
 
-def test_path_relativo_pode_subir_acima_do_manifesto(tmp_path):
-    # Comportamento atual, travado como está: "relativo" não significa "contido".
+def test_referencia_que_sobe_para_arquivo_existente_e_recusada(tmp_path):
     root = tmp_path / "recording"
     path = make_recording(root)
-    outside = tmp_path / "config.json"
-    outside.write_bytes((root / "config.json").read_bytes())
+    (tmp_path / "config.json").write_bytes((root / "config.json").read_bytes())
     manifest = _manifest(path)
     manifest["config"]["path"] = "../config.json"
+    write_json(path, manifest)
+
+    assert str(_load_error(path)) == "config: path fora do diretório do manifesto"
+
+
+def test_referencia_com_subida_que_continua_dentro_e_aceita(tmp_path):
+    path = make_recording(tmp_path)
+    (tmp_path / "sub").mkdir()
+    manifest = _manifest(path)
+    manifest["config"]["path"] = "sub/../config.json"
     write_json(path, manifest)
 
     assert load_recording(path).config is not None
