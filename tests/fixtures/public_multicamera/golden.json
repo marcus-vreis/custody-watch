@@ -511,6 +511,26 @@
    ],
    "inputs": [
     {
+     "path": "Image_subsets/C1/00000000.png",
+     "size_bytes": "<volatil>",
+     "sha256": "<volatil>"
+    },
+    {
+     "path": "Image_subsets/C1/00000005.png",
+     "size_bytes": "<volatil>",
+     "sha256": "<volatil>"
+    },
+    {
+     "path": "Image_subsets/C2/00000000.png",
+     "size_bytes": "<volatil>",
+     "sha256": "<volatil>"
+    },
+    {
+     "path": "Image_subsets/C2/00000005.png",
+     "size_bytes": "<volatil>",
+     "sha256": "<volatil>"
+    },
+    {
      "path": "annotations_positions/00000000.json",
      "size_bytes": "<volatil>",
      "sha256": "<volatil>"
@@ -537,26 +557,6 @@
     },
     {
      "path": "calibrations/intrinsic_zero/intr_CVLab2.xml",
-     "size_bytes": "<volatil>",
-     "sha256": "<volatil>"
-    },
-    {
-     "path": "Image_subsets/C1/00000000.png",
-     "size_bytes": "<volatil>",
-     "sha256": "<volatil>"
-    },
-    {
-     "path": "Image_subsets/C1/00000005.png",
-     "size_bytes": "<volatil>",
-     "sha256": "<volatil>"
-    },
-    {
-     "path": "Image_subsets/C2/00000000.png",
-     "size_bytes": "<volatil>",
-     "sha256": "<volatil>"
-    },
-    {
-     "path": "Image_subsets/C2/00000005.png",
      "size_bytes": "<volatil>",
      "sha256": "<volatil>"
     }
@@ -1005,17 +1005,17 @@
    ],
    "inputs": [
     {
-     "path": "calibration.json",
-     "size_bytes": "<volatil>",
-     "sha256": "<volatil>"
-    },
-    {
      "path": "Camera_0000.mp4",
      "size_bytes": "<volatil>",
      "sha256": "<volatil>"
     },
     {
      "path": "Camera_0001.mp4",
+     "size_bytes": "<volatil>",
+     "sha256": "<volatil>"
+    },
+    {
+     "path": "calibration.json",
      "size_bytes": "<volatil>",
      "sha256": "<volatil>"
     },

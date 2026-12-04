@@ -234,6 +234,10 @@ def _snapshot(source: Path, output: Path) -> dict:
     validation = _json(output / "validation.json")
     assert validation["importer_sha256"] == file_digest(Path(public_multicamera.__file__))
     validation["importer_sha256"] = VOLATILE
+    # A ordem é a de `sorted(Path)`, que depende do SO (Windows ignora maiúsculas; achado, issue).
+    ordered = [Path(item["path"]) for item in validation["inputs"]]
+    assert ordered == sorted(ordered)
+    validation["inputs"].sort(key=lambda item: Path(item["path"]).as_posix())
     for item in validation["inputs"]:
         # `path` é `str(Path)` relativo à fonte: separador do sistema (achado, ver issue).
         assert item["path"] == str(Path(item["path"]))
