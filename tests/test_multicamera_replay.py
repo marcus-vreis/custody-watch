@@ -174,7 +174,7 @@ def test_oracle_continua_rotulado_por_camera(tmp_path):
     assert rows[1]["tracks"][0]["track_key"]["segment_id"] == "segment-2"
 
 
-def _run_cli(path, output):
+def _run_cli(path, output, cwd=None):
     script = Path(__file__).parents[1] / "scripts" / "replay_multicamera.py"
     return subprocess.run(
         [sys.executable, str(script), str(path), "--output", str(output)],
@@ -182,6 +182,7 @@ def _run_cli(path, output):
         text=True,
         encoding="utf-8",
         env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        cwd=cwd or Path(output).parent,
     )
 
 
@@ -267,3 +268,16 @@ def test_cli_recusa_projecao_no_infinito_antes_de_publicar_replay(tmp_path):
     assert result.returncode == 1
     assert "infinito" in result.stderr
     assert not output.exists()
+
+
+def test_cli_recusa_output_fora_do_diretorio_de_trabalho(tmp_path):
+    path = make_registry(tmp_path / "input")
+    trabalho = tmp_path / "trabalho"
+    trabalho.mkdir()
+    fora = tmp_path / "fora"
+
+    result = _run_cli(path, fora, cwd=trabalho)
+
+    assert result.returncode == 1
+    assert "fora do diretório de trabalho" in result.stderr
+    assert not fora.exists()

@@ -12,6 +12,7 @@ from pathlib import Path
 
 from custody_watch.camera_registry import load_camera_registry
 from custody_watch.multicamera_replay import frame_to_dict, iter_synchronized
+from custody_watch.saida import resolve_output_dir
 
 
 def main() -> int:
@@ -20,6 +21,7 @@ def main() -> int:
     parser.add_argument("--output", type=Path, required=True, help="diretório novo para o replay")
     args = parser.parse_args()
     try:
+        args.output = resolve_output_dir(args.output)
         if args.output.exists():
             raise ValueError("output já existe; escolha outro diretório para preservar o resultado")
         registry = load_camera_registry(args.registry)

@@ -10,6 +10,7 @@ from pathlib import Path
 
 from custody_watch.recorded_evaluation import evaluate_recording
 from custody_watch.recorded_predictions import load_recording
+from custody_watch.saida import resolve_output_dir
 
 
 def main() -> int:
@@ -20,6 +21,7 @@ def main() -> int:
     )
     args = parser.parse_args()
     try:
+        args.output = resolve_output_dir(args.output)
         if args.output.exists():
             raise ValueError("output já existe; escolha outro diretório para preservar o resultado")
         report = evaluate_recording(load_recording(args.manifest))

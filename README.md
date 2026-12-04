@@ -73,7 +73,7 @@ Four principles carry the design:
 
 ## Running it
 
-One entry point, `custody-watch` (also `python -m custody_watch`), runs the commands below from the installed package or from a checkout. The code lives in `custody_watch.comandos`; the `scripts/*.py` files named here are thin shims that still work. Arguments pass through untouched, so `serve --help` shows the command's own help:
+One entry point, `custody-watch` (also `python -m custody_watch`), runs the commands below from the installed package or from a checkout. The code lives in `custody_watch.comandos`; the `scripts/*.py` files named here are thin shims that still work. Arguments pass through untouched, so `serve --help` shows the command's own help. `replay` and `evaluate` refuse an `--output` outside the current working directory:
 
 ```powershell
 .venv\Scripts\python.exe -m custody_watch demo   # synthetic lab, no weights, video or GPU
