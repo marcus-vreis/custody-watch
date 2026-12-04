@@ -1,0 +1,79 @@
+name: docker
+
+# Constrói a imagem CPU e confere o healthcheck do `demo`. Só quando algo que muda a imagem
+# é tocado no PR; em main roda a cada push. As camadas ficam no cache do Actions, para o
+# download do torch (a maior camada) não se repetir a cada execução.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - docker/**
+      - pyproject.toml
+      - uv.lock
+      - .github/workflows/docker.yml
+
+permissions:
+  contents: read
+
+jobs:
+  imagem:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: build da imagem
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          push: false
+          tags: custody-watch:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: tamanho da imagem
+        run: |
+          bytes=$(docker image inspect custody-watch:ci --format '{{.Size}}')
+          echo "custody-watch:ci: $((bytes / 1000000)) MB (docker image inspect, descompactada)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: healthcheck do demo
+        run: |
+          docker run -d --name demo custody-watch:ci
+          estado=starting
+          for _ in $(seq 1 60); do
+            estado=$(docker inspect --format '{{.State.Health.Status}}' demo)
+            [ "$estado" = healthy ] || [ "$estado" = unhealthy ] && break
+            sleep 3
+          done
+          echo "healthcheck: $estado"
+          [ "$estado" = healthy ] || { docker logs demo; exit 1; }
+          docker rm -f demo
+
+      - name: host de rede sem token é recusado
+        run: |
+          if docker run --rm custody-watch:ci demo --host 0.0.0.0 2> recusa.txt; then
+            echo "o demo subiu em 0.0.0.0 sem token" >&2
+            exit 1
+          fi
+          cat recusa.txt
+          grep -q CUSTODY_WATCH_TOKEN recusa.txt
+
+      - name: demo publicado com token
+        run: |
+          token=$(openssl rand -base64 36)
+          echo "::add-mask::$token"
+          docker run -d --name demo-token -p 127.0.0.1:8766:8766 -e CUSTODY_WATCH_TOKEN="$token" \
+            custody-watch:ci demo --host 0.0.0.0
+          for _ in $(seq 1 20); do
+            curl -fs http://127.0.0.1:8766/healthz && break
+            sleep 1
+          done
+          echo
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8766/api/config)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" http://127.0.0.1:8766/api/config)" = 200
