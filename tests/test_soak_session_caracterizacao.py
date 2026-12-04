@@ -272,7 +272,17 @@ def test_limite_exato_nao_excede(soak, monkeypatch, capsys, tmp_path):
     probe_out = tmp_path / "probe"
     _run(soak, monkeypatch, capsys, probe_out, "--frames", "100", "--sample-every", "100")
     peak = _summary(probe_out)["last_snapshot"]["counts"]
-    limit = max(peak.values())
+    derived = {
+        "events_total",
+        "events_retained",
+        "history_samples",
+        "gate_tracks",
+        "appearance_samples",
+        "pending_bag_samples",
+        "flags",
+    }
+    limit = max(count for key, count in peak.items() if key not in derived)
+    assert any(count == limit for key, count in peak.items() if key not in derived)
 
     out = tmp_path / "run"
     code, _ = _run(
