@@ -65,6 +65,35 @@ def _field(row, name):
     return row[name] if name in row else row[alternate]
 
 
+def _skip_separators(text: str, position: int) -> int:
+    while position < len(text) and text[position] in " \r\n\t,":
+        position += 1
+    return position
+
+
+def _skip_space(text: str, position: int) -> int:
+    while position < len(text) and text[position].isspace():
+        position += 1
+    return position
+
+
+def _read_entry(text: str, position: int, decoder: json.JSONDecoder, seen: set):
+    """Próximo par chave/valor do prefixo, ou None se o objeto acabou ou o texto foi cortado."""
+    position = _skip_separators(text, position)
+    if position == len(text) or text[position] == "}":
+        return None
+    key, position = decoder.raw_decode(text, position)
+    if key in seen:
+        raise ValueError("frame duplicado no prefixo GT")
+    seen.add(key)
+    position = _skip_space(text, position)
+    if position >= len(text) or text[position] != ":":
+        return None
+    position = _skip_space(text, position + 1)
+    value, position = decoder.raw_decode(text, position)
+    return key, value, position
+
+
 def read_nvidia_prefix(path: Path, frame_ids: list[int]) -> dict:
     """Extrai somente frames completos de um prefixo; não verifica o JSON integral."""
     text = path.read_text(encoding="utf-8")
@@ -76,23 +105,8 @@ def read_nvidia_prefix(path: Path, frame_ids: list[int]) -> dict:
     wanted = {str(i) for i in frame_ids}
     found, seen = {}, set()
     try:
-        while position < len(text):
-            while position < len(text) and text[position] in " \r\n\t,":
-                position += 1
-            if position == len(text) or text[position] == "}":
-                break
-            key, position = decoder.raw_decode(text, position)
-            if key in seen:
-                raise ValueError("frame duplicado no prefixo GT")
-            seen.add(key)
-            while position < len(text) and text[position].isspace():
-                position += 1
-            if position >= len(text) or text[position] != ":":
-                break
-            position += 1
-            while position < len(text) and text[position].isspace():
-                position += 1
-            value, position = decoder.raw_decode(text, position)
+        while (entry := _read_entry(text, position, decoder, seen)) is not None:
+            key, value, position = entry
             if key in wanted:
                 if not isinstance(value, list):
                     raise ValueError("frame GT: esperada lista")
@@ -255,18 +269,26 @@ def _stats(values):
     }
 
 
-def build_sample(
-    dataset: str,
-    source: Path,
-    output: Path,
-    frame_ids: list[int],
-    camera_ids: list[str],
-    *,
-    code_revision: str,
-    source_revision: str | None = None,
-) -> dict:
-    if output.exists():
-        raise ValueError("output já existe; escolha outro diretório")
+@dataclass(frozen=True)
+class _Request:
+    dataset: str
+    source: Path
+    output: Path
+    frame_ids: list[int]
+    stride: int
+    code_revision: str
+
+
+class _Errors:
+    """Desvios base da bbox x posição anotada de uma câmera, com e sem bbox na borda."""
+
+    def __init__(self):
+        self.all: list[float] = []
+        self.unclipped: list[float] = []
+        self.rows: list[dict] = []
+
+
+def _validate_request(dataset: str, frame_ids: list[int], camera_ids: list[str]) -> int:
     if dataset not in ("nvidia", "wildtrack"):
         raise ValueError("dataset não suportado")
     if len(frame_ids) < 2 or any(type(i) is not int or i < 0 for i in frame_ids):
@@ -278,220 +300,267 @@ def build_sample(
         raise ValueError("frames: a amostragem precisa ser crescente e uniforme")
     if len(camera_ids) < 2 or len(set(camera_ids)) != len(camera_ids):
         raise ValueError("cameras: esperadas ao menos duas câmeras distintas")
-    inputs = set()
-    if dataset == "nvidia":
-        calibration_path = source / "calibration.json"
-        sensors = json.loads(calibration_path.read_text(encoding="utf-8"))["sensors"]
-        by_id = {item["id"]: item for item in sensors}
-        cameras = [nvidia_camera(by_id[c]) for c in camera_ids]
-        truth_path = source / "ground_truth.prefix.json.part"
-        if truth_path.is_file():
-            truth = read_nvidia_prefix(truth_path, frame_ids)
-        else:
-            truth_path = source / "ground_truth.json"
-            truth = json.loads(truth_path.read_text(encoding="utf-8"))
-        observations = {
-            c.camera_id: [nvidia_observations(truth[str(i)], c.camera_id) for i in frame_ids]
-            for c in cameras
-        }
-        inputs.update([calibration_path, truth_path])
+    return stride
+
+
+def _load_nvidia(source: Path, frame_ids: list[int], camera_ids: list[str], inputs: set):
+    calibration_path = source / "calibration.json"
+    sensors = json.loads(calibration_path.read_text(encoding="utf-8"))["sensors"]
+    by_id = {item["id"]: item for item in sensors}
+    cameras = [nvidia_camera(by_id[c]) for c in camera_ids]
+    truth_path = source / "ground_truth.prefix.json.part"
+    if truth_path.is_file():
+        truth = read_nvidia_prefix(truth_path, frame_ids)
     else:
-        cameras = [wildtrack_camera(source, c) for c in camera_ids]
-        truth_files = [source / "annotations_positions" / f"{i:08d}.json" for i in frame_ids]
-        truth = [json.loads(path.read_text(encoding="utf-8")) for path in truth_files]
-        observations = {
-            c.camera_id: [wildtrack_observations(rows, int(c.camera_id[1:]) - 1) for rows in truth]
-            for c in cameras
-        }
-        inputs.update(truth_files)
-        inputs.update(path for path in (source / "calibrations").rglob("*.xml"))
-    if len({camera.source_fps for camera in cameras}) != 1:
-        raise ValueError("fps diferentes exigem outro protocolo de sincronização")
-    output.mkdir(parents=True)
-    registry_cameras, reports, error_rows = [], [], []
-    for camera in cameras:
-        folder = output / camera.camera_id
-        folder.mkdir()
-        fps = camera.source_fps / stride
-        original_video = source / f"{camera.camera_id}.mp4"
-        capture = cv2.VideoCapture(str(original_video)) if dataset == "nvidia" else None
+        truth_path = source / "ground_truth.json"
+        truth = json.loads(truth_path.read_text(encoding="utf-8"))
+    observations = {
+        c.camera_id: [nvidia_observations(truth[str(i)], c.camera_id) for i in frame_ids]
+        for c in cameras
+    }
+    inputs.update([calibration_path, truth_path])
+    return cameras, observations
+
+
+def _load_wildtrack(source: Path, frame_ids: list[int], camera_ids: list[str], inputs: set):
+    cameras = [wildtrack_camera(source, c) for c in camera_ids]
+    truth_files = [source / "annotations_positions" / f"{i:08d}.json" for i in frame_ids]
+    truth = [json.loads(path.read_text(encoding="utf-8")) for path in truth_files]
+    observations = {
+        c.camera_id: [wildtrack_observations(rows, int(c.camera_id[1:]) - 1) for rows in truth]
+        for c in cameras
+    }
+    inputs.update(truth_files)
+    inputs.update(path for path in (source / "calibrations").rglob("*.xml"))
+    return cameras, observations
+
+
+def _open_capture(video: Path, camera: SampleCamera, inputs: set):
+    capture = cv2.VideoCapture(str(video))
+    inputs.add(video)
+    if not capture.isOpened() or abs(capture.get(cv2.CAP_PROP_FPS) - camera.source_fps) > 0.001:
+        capture.release()
+        raise ValueError("vídeo ausente ou fps diverge da calibração")
+    return capture
+
+
+def _decoded_frame(capture, original: int):
+    if not capture.set(cv2.CAP_PROP_POS_FRAMES, original):
+        raise ValueError("decoder não aceitou busca por índice")
+    ok, image = capture.read()
+    position = finite_number(capture.get(cv2.CAP_PROP_POS_FRAMES), "índice do decoder")
+    if not ok or abs(position - original - 1) > 0.5:
+        raise ValueError("decoder não confirmou o quadro da anotação")
+    return image
+
+
+def _source_image(request: _Request, camera: SampleCamera, original: int, capture, inputs: set):
+    if capture is None:
+        path = request.source / "Image_subsets" / camera.camera_id / f"{original:08d}.png"
+        inputs.add(path)
+        return cv2.imread(str(path))
+    return _decoded_frame(capture, original)
+
+
+def _write_video(
+    request: _Request, camera: SampleCamera, video: Path, fps: float, capture, inputs: set
+):
+    writer = cv2.VideoWriter(
+        str(video), cv2.VideoWriter_fourcc(*"MJPG"), fps, (camera.width, camera.height)
+    )
+    try:
+        if not writer.isOpened():
+            raise ValueError("codec MJPG indisponível")
+        for original in request.frame_ids:
+            image = _source_image(request, camera, original, capture, inputs)
+            if image is None or image.shape[:2] != (camera.height, camera.width):
+                raise ValueError("imagem ausente ou dimensões divergentes")
+            writer.write(image)
+    finally:
+        writer.release()
         if capture is not None:
-            inputs.add(original_video)
-            if (
-                not capture.isOpened()
-                or abs(capture.get(cv2.CAP_PROP_FPS) - camera.source_fps) > 0.001
-            ):
-                capture.release()
-                raise ValueError("vídeo ausente ou fps diverge da calibração")
-        video = folder / "sample.avi"
-        writer = cv2.VideoWriter(
-            str(video), cv2.VideoWriter_fourcc(*"MJPG"), fps, (camera.width, camera.height)
-        )
-        try:
-            if not writer.isOpened():
-                raise ValueError("codec MJPG indisponível")
-            for original in frame_ids:
-                if capture is None:
-                    path = source / "Image_subsets" / camera.camera_id / f"{original:08d}.png"
-                    inputs.add(path)
-                    image = cv2.imread(str(path))
-                else:
-                    if not capture.set(cv2.CAP_PROP_POS_FRAMES, original):
-                        raise ValueError("decoder não aceitou busca por índice")
-                    ok, image = capture.read()
-                    position = finite_number(
-                        capture.get(cv2.CAP_PROP_POS_FRAMES), "índice do decoder"
-                    )
-                    if not ok or abs(position - original - 1) > 0.5:
-                        raise ValueError("decoder não confirmou o quadro da anotação")
-                if image is None or image.shape[:2] != (camera.height, camera.width):
-                    raise ValueError("imagem ausente ou dimensões divergentes")
-                writer.write(image)
-        finally:
-            writer.release()
-            if capture is not None:
-                capture.release()
-        rows, all_errors, unclipped_errors = [], [], []
-        _write(folder / "calibration.json", _calibration(camera))
-        imported_plane = load_calibration(folder / "calibration.json").plane
-        for index, people in enumerate(observations[camera.camera_id]):
-            detections = []
-            for person in people:
-                point = imported_plane.foot_point(person.bbox)
-                error = finite_number(point.distance_to(person.world), "desvio de projeção")
-                all_errors.append(error)
-                x1, y1, x2, y2 = person.bbox
-                clipped = x1 <= 0 or y1 <= 0 or x2 >= camera.width - 1 or y2 >= camera.height - 1
-                if not clipped:
-                    unclipped_errors.append(error)
-                error_rows.append(
-                    {
-                        "camera_id": camera.camera_id,
-                        "source_frame": frame_ids[index],
-                        "annotation_id": person.track_id,
-                        "error_m": error,
-                        "bbox_at_boundary": clipped,
-                    }
-                )
-                detections.append(
-                    {
-                        "track_id": person.track_id,
-                        "cls": "person",
-                        "bbox": list(person.bbox),
-                        "touches_bottom": y2 >= camera.height - 1,
-                    }
-                )
-            rows.append(
-                {
-                    "schema_version": 1,
-                    "frame_index": index,
-                    "t": index / fps,
-                    "status": "observed",
-                    "detections": detections,
-                }
-            )
-        cache = folder / "predictions.jsonl"
-        cache.write_text(
-            "".join(json.dumps(row, allow_nan=False) + "\n" for row in rows),
-            encoding="utf-8",
-            newline="\n",
-        )
-        _write(folder / "config.json", {})
-        sequence_id = f"{dataset}-{camera.camera_id}"
-        _write(folder / "annotations.json", {"session": sequence_id, "events": []})
-        manifest = {
-            "schema_version": 1,
-            "sequence_id": sequence_id,
-            "mode": "oracle",
-            "source": {
-                "kind": "video",
-                "origin": (
-                    f"{dataset}; câmera {camera.camera_id}; "
-                    f"quadros originais {frame_ids}; derivado MJPG"
-                ),
-                "redistribution": "CC BY 4.0"
-                if dataset == "nvidia"
-                else (
-                    "Não redistribuído; condições de reutilização a confirmar na fonte WILDTRACK"
-                ),
-                "file": _reference(video),
-            },
-            "predictions": {**_reference(cache), "provenance": "ground_truth"},
-            "config": _reference(folder / "config.json"),
-            "annotations": _reference(folder / "annotations.json"),
-            "geometry": {"kind": "calibration", "file": _reference(folder / "calibration.json")},
-            "clock": {
-                "fps": fps,
-                "start_s": 0.0,
-                "end_s": (len(frame_ids) - 1) / fps,
-                "frame_count": len(frame_ids),
-            },
-            "classes": ["person"],
-            "producer": {
-                "code_revision": code_revision,
-                "detector": "oracle: anotações publicadas; sem detector",
-                "tracker": "IDs anotados; sem associação calculada",
-                "weights_sha256": None,
-                "environment": {
-                    "importer_sha256": file_digest(Path(__file__)),
-                    "python": platform.python_version(),
-                    "opencv": cv2.__version__,
-                    "numpy": np.__version__,
-                },
-                "command": [
-                    "import_multicamera_sample",
-                    dataset,
-                    "--frames",
-                    ",".join(map(str, frame_ids)),
-                ],
-                "seeds": {},
-            },
-            "evaluation": {
-                "kinds": ["bag_unattended"],
-                "lag_window_s": 0,
-                "slack_before_s": 0,
-                "target_rfa": 0,
-            },
+            capture.release()
+
+
+def _project_person(
+    camera: SampleCamera, plane: GroundPlane, person: AnnotatedPerson, source_frame: int, errors
+) -> dict:
+    point = plane.foot_point(person.bbox)
+    error = finite_number(point.distance_to(person.world), "desvio de projeção")
+    errors.all.append(error)
+    x1, y1, x2, y2 = person.bbox
+    clipped = x1 <= 0 or y1 <= 0 or x2 >= camera.width - 1 or y2 >= camera.height - 1
+    if not clipped:
+        errors.unclipped.append(error)
+    errors.rows.append(
+        {
+            "camera_id": camera.camera_id,
+            "source_frame": source_frame,
+            "annotation_id": person.track_id,
+            "error_m": error,
+            "bbox_at_boundary": clipped,
         }
-        manifest_path = folder / "manifest.json"
-        _write(manifest_path, manifest)
-        registry_cameras.append(
+    )
+    return {
+        "track_id": person.track_id,
+        "cls": "person",
+        "bbox": list(person.bbox),
+        "touches_bottom": y2 >= camera.height - 1,
+    }
+
+
+def _prediction_rows(
+    request: _Request, camera: SampleCamera, plane: GroundPlane, people_by_frame: list, fps: float
+):
+    errors, rows = _Errors(), []
+    for index, people in enumerate(people_by_frame):
+        detections = [
+            _project_person(camera, plane, person, request.frame_ids[index], errors)
+            for person in people
+        ]
+        rows.append(
             {
-                "camera_id": camera.camera_id,
-                "floor_id": "ground",
-                "segment_id": "sample-1",
-                "position_m": [camera.position_m.x, camera.position_m.y],
-                "coverage_m": None,
-                "projection_frame_id": f"{dataset}-ground-m",
-                "recording": {
-                    **_reference(manifest_path),
-                    "path": f"{camera.camera_id}/manifest.json",
-                },
-                "clock": {
-                    "offset_s": frame_ids[0] / camera.source_fps,
-                    "uncertainty_s": None,
-                    "method": "Sincronização declarada pelo dataset; limite de erro não fornecido.",
-                },
+                "schema_version": 1,
+                "frame_index": index,
+                "t": index / fps,
+                "status": "observed",
+                "detections": detections,
             }
         )
-        reports.append(
-            {
-                "camera_id": camera.camera_id,
-                "observations": len(all_errors),
-                "bbox_foot_to_world_annotation": _stats(all_errors),
-                "bbox_foot_to_world_annotation_unclipped": _stats(unclipped_errors),
-            }
-        )
+    return rows, errors
+
+
+def _redistribution(dataset: str) -> str:
+    if dataset == "nvidia":
+        return "CC BY 4.0"
+    return "Não redistribuído; condições de reutilização a confirmar na fonte WILDTRACK"
+
+
+def _producer(request: _Request) -> dict:
+    return {
+        "code_revision": request.code_revision,
+        "detector": "oracle: anotações publicadas; sem detector",
+        "tracker": "IDs anotados; sem associação calculada",
+        "weights_sha256": None,
+        "environment": {
+            "importer_sha256": file_digest(Path(__file__)),
+            "python": platform.python_version(),
+            "opencv": cv2.__version__,
+            "numpy": np.__version__,
+        },
+        "command": [
+            "import_multicamera_sample",
+            request.dataset,
+            "--frames",
+            ",".join(map(str, request.frame_ids)),
+        ],
+        "seeds": {},
+    }
+
+
+def _manifest(request: _Request, camera: SampleCamera, folder: Path, fps: float) -> dict:
+    return {
+        "schema_version": 1,
+        "sequence_id": f"{request.dataset}-{camera.camera_id}",
+        "mode": "oracle",
+        "source": {
+            "kind": "video",
+            "origin": (
+                f"{request.dataset}; câmera {camera.camera_id}; "
+                f"quadros originais {request.frame_ids}; derivado MJPG"
+            ),
+            "redistribution": _redistribution(request.dataset),
+            "file": _reference(folder / "sample.avi"),
+        },
+        "predictions": {**_reference(folder / "predictions.jsonl"), "provenance": "ground_truth"},
+        "config": _reference(folder / "config.json"),
+        "annotations": _reference(folder / "annotations.json"),
+        "geometry": {"kind": "calibration", "file": _reference(folder / "calibration.json")},
+        "clock": {
+            "fps": fps,
+            "start_s": 0.0,
+            "end_s": (len(request.frame_ids) - 1) / fps,
+            "frame_count": len(request.frame_ids),
+        },
+        "classes": ["person"],
+        "producer": _producer(request),
+        "evaluation": {
+            "kinds": ["bag_unattended"],
+            "lag_window_s": 0,
+            "slack_before_s": 0,
+            "target_rfa": 0,
+        },
+    }
+
+
+def _registry_camera(request: _Request, camera: SampleCamera, manifest_path: Path) -> dict:
+    return {
+        "camera_id": camera.camera_id,
+        "floor_id": "ground",
+        "segment_id": "sample-1",
+        "position_m": [camera.position_m.x, camera.position_m.y],
+        "coverage_m": None,
+        "projection_frame_id": f"{request.dataset}-ground-m",
+        "recording": {
+            **_reference(manifest_path),
+            "path": f"{camera.camera_id}/manifest.json",
+        },
+        "clock": {
+            "offset_s": request.frame_ids[0] / camera.source_fps,
+            "uncertainty_s": None,
+            "method": "Sincronização declarada pelo dataset; limite de erro não fornecido.",
+        },
+    }
+
+
+def _camera_report(camera: SampleCamera, errors: _Errors) -> dict:
+    return {
+        "camera_id": camera.camera_id,
+        "observations": len(errors.all),
+        "bbox_foot_to_world_annotation": _stats(errors.all),
+        "bbox_foot_to_world_annotation_unclipped": _stats(errors.unclipped),
+    }
+
+
+def _import_camera(request: _Request, camera: SampleCamera, people_by_frame: list, inputs: set):
+    """Grava vídeo, calibração, predições e manifesto de uma câmera."""
+    folder = request.output / camera.camera_id
+    folder.mkdir()
+    fps = camera.source_fps / request.stride
+    original_video = request.source / f"{camera.camera_id}.mp4"
+    capture = None
+    if request.dataset == "nvidia":
+        capture = _open_capture(original_video, camera, inputs)
+    _write_video(request, camera, folder / "sample.avi", fps, capture, inputs)
+    _write(folder / "calibration.json", _calibration(camera))
+    plane = load_calibration(folder / "calibration.json").plane
+    rows, errors = _prediction_rows(request, camera, plane, people_by_frame, fps)
+    (folder / "predictions.jsonl").write_text(
+        "".join(json.dumps(row, allow_nan=False) + "\n" for row in rows),
+        encoding="utf-8",
+        newline="\n",
+    )
+    _write(folder / "config.json", {})
     _write(
-        output / "registry.json",
+        folder / "annotations.json",
+        {"session": f"{request.dataset}-{camera.camera_id}", "events": []},
+    )
+    manifest_path = folder / "manifest.json"
+    _write(manifest_path, _manifest(request, camera, folder, fps))
+    return _registry_camera(request, camera, manifest_path), _camera_report(camera, errors), errors
+
+
+def _write_registry(request: _Request, registry_cameras: list):
+    _write(
+        request.output / "registry.json",
         {
             "schema_version": 1,
-            "site_id": f"{dataset}-public-sample",
+            "site_id": f"{request.dataset}-public-sample",
             "floors": [
                 {
                     "floor_id": "ground",
                     "coordinate_frame": {
-                        "frame_id": f"{dataset}-ground-m",
+                        "frame_id": f"{request.dataset}-ground-m",
                         "unit": "m",
                         "origin": "Origem da calibração publicada",
                         "x_axis": "X do dataset",
@@ -502,30 +571,38 @@ def build_sample(
             "cameras": registry_cameras,
         },
     )
-    registry = load_camera_registry(output / "registry.json")
+
+
+def _verify_integration(request: _Request, camera: SampleCamera):
+    """Carrega o registro importado e decodifica o primeiro e o último quadro de cada câmera."""
+    registry = load_camera_registry(request.output / "registry.json")
     images = FrameImages(registry)
     view = ReplayView(registry)
-    for camera in registry.cameras:
-        for index in (0, len(frame_ids) - 1):
-            images.get(camera.camera_id, "sample-1", index)
-    end_t = (len(frame_ids) - 1) / (cameras[0].source_fps / stride) + frame_ids[0] / cameras[
+    for item in registry.cameras:
+        for index in (0, len(request.frame_ids) - 1):
+            images.get(item.camera_id, "sample-1", index)
+    end_t = (len(request.frame_ids) - 1) / (camera.source_fps / request.stride) + request.frame_ids[
         0
-    ].source_fps
+    ] / camera.source_fps
     view.snapshot(end_t)
-    _write(output / "projection-errors.json", error_rows)
-    report = {
-        "dataset": dataset,
+
+
+def _report(
+    request: _Request, source_revision: str | None, camera: SampleCamera, reports: list, inputs: set
+) -> dict:
+    return {
+        "dataset": request.dataset,
         "source_revision": source_revision,
         "importer_sha256": file_digest(Path(__file__)),
-        "code_revision": code_revision,
+        "code_revision": request.code_revision,
         "runs": 1,
         "selection": "Quadros e câmeras explícitos; recorte de conveniência, não aleatório.",
         "mode": "oracle",
         "integration_status": "passed",
-        "frames_per_camera": len(frame_ids),
-        "source_frame_ids": frame_ids,
-        "source_fps": cameras[0].source_fps,
-        "sample_fps": cameras[0].source_fps / stride,
+        "frames_per_camera": len(request.frame_ids),
+        "source_frame_ids": request.frame_ids,
+        "source_fps": camera.source_fps,
+        "sample_fps": camera.source_fps / request.stride,
         "cameras": reports,
         "detector_validated": False,
         "identity_association_validated": False,
@@ -541,12 +618,46 @@ def build_sample(
         ],
         "inputs": [
             {
-                "path": str(path.relative_to(source)),
+                "path": str(path.relative_to(request.source)),
                 "size_bytes": path.stat().st_size,
                 "sha256": file_digest(path),
             }
             for path in sorted(inputs)
         ],
     }
+
+
+def build_sample(
+    dataset: str,
+    source: Path,
+    output: Path,
+    frame_ids: list[int],
+    camera_ids: list[str],
+    *,
+    code_revision: str,
+    source_revision: str | None = None,
+) -> dict:
+    if output.exists():
+        raise ValueError("output já existe; escolha outro diretório")
+    stride = _validate_request(dataset, frame_ids, camera_ids)
+    request = _Request(dataset, source, output, frame_ids, stride, code_revision)
+    inputs: set[Path] = set()
+    load = _load_nvidia if dataset == "nvidia" else _load_wildtrack
+    cameras, observations = load(source, frame_ids, camera_ids, inputs)
+    if len({camera.source_fps for camera in cameras}) != 1:
+        raise ValueError("fps diferentes exigem outro protocolo de sincronização")
+    output.mkdir(parents=True)
+    registry_cameras, reports, error_rows = [], [], []
+    for camera in cameras:
+        registry_camera, report, errors = _import_camera(
+            request, camera, observations[camera.camera_id], inputs
+        )
+        registry_cameras.append(registry_camera)
+        reports.append(report)
+        error_rows.extend(errors.rows)
+    _write_registry(request, registry_cameras)
+    _verify_integration(request, cameras[0])
+    _write(output / "projection-errors.json", error_rows)
+    report = _report(request, source_revision, cameras[0], reports, inputs)
     _write(output / "validation.json", report)
     return report
