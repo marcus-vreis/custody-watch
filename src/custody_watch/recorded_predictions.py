@@ -109,7 +109,10 @@ def _contained(base: Path, relative: str, label: str) -> Path:
         raise ValueError(f"{label}: use path relativo ao manifesto")
     depth = 0
     for part in windows.parts:
-        depth += -1 if part == ".." else 0 if part == "." else 1
+        if part == "..":
+            depth -= 1
+        elif part != ".":
+            depth += 1
         if depth < 0:
             raise ValueError(f"{label}: path fora do diretório do manifesto")
     root = base.resolve()
