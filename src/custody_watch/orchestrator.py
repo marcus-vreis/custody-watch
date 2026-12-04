@@ -377,6 +377,11 @@ class _Session:
         self.proximity_flagged: set[tuple[int, int]] = set()
         self.contact_flagged: set[tuple[int, int]] = set()
         self.together_since: dict[tuple[int, int], float] = {}
+        self.pessoas_vistas: dict[int, float] = {}
+        """Último instante em que cada identidade foi vista, da mais antiga à
+        mais recente. Só com arquivo terminal (#192): quem está aqui não tem
+        grupo guardado em disco, e quem sai por ociosidade é consultado no
+        arquivo ao voltar, antes de qualquer decisão ler o grupo dele."""
 
         self.frames = 0
         self.t = 0.0
@@ -419,6 +424,7 @@ class _Session:
             )
             if not decision.settled:
                 continue
+            self._lembra_pessoa(decision.canonical_id)
 
             if decision.linked_from is not None:
                 self.events.emit(
@@ -502,6 +508,57 @@ class _Session:
         ]:
             del self.history[pessoa]
 
+    # --- grupos ociosos (#192) --------------------------------------------
+
+    def _lembra_pessoa(self, pessoa: int) -> None:
+        """A identidade foi vista agora. Se tinha saído por ociosidade, o grupo
+        dela volta do arquivo antes que alguém o consulte neste quadro."""
+        if not self.registry.archiving:
+            return
+        if self.pessoas_vistas.pop(pessoa, None) is None:
+            self._restaura_grupo(pessoa)
+        self.pessoas_vistas[pessoa] = self.t
+
+    def _restaura_grupo(self, pessoa: int) -> None:
+        """Devolve à RAM o grupo guardado de que `pessoa` é membro, se houver.
+
+        Escreve na RAM antes de apagar do disco: o grupo nunca fica sem lugar.
+        """
+        if not self.registry.archiving or self.parties.party_of(pessoa) is not None:
+            return
+        grupo = self.registry.archive_call("idle_party_of", pessoa)
+        if grupo is None:
+            return
+        self.parties.restore(grupo)
+        self.registry.archive_call("unspill_party", grupo.party_id)
+
+    def guarda_grupos_ociosos(self) -> None:
+        """Com arquivo, grupo que não decide mais nada sai da RAM para o disco.
+
+        Sai o grupo que não é dono de custódia aberta (terminal não consulta
+        grupo; AMBIGUA ainda pode receber dono, então conta) e cujos membros
+        estão todos fora de quadro há mais que a janela de ociosidade. Só é
+        lido de novo por um membro que volta -- `_lembra_pessoa` e `party_for`
+        o restauram antes -- ou por `LiveSession.party_of`, que lê o disco.
+        Ids, membros e vínculos voltam iguais; `_next_id` não muda.
+        """
+        if not self.registry.archiving:
+            return
+        corte = self.t - self.registry.idle_s
+        ociosas = []
+        for pessoa, visto in self.pessoas_vistas.items():
+            if visto >= corte:
+                break
+            ociosas.append(pessoa)
+        for pessoa in ociosas:
+            del self.pessoas_vistas[pessoa]
+
+        donos = {b.owner_party for b in self.registry.unresolved() if b.owner_party is not None}
+        grupos = self.parties.idle(self.pessoas_vistas, donos)
+        if grupos:
+            self.registry.archive_call("spill_parties", grupos)
+            self.parties.forget(grupos)
+
     # --- grupos ---------------------------------------------------------
 
     def merge_parties(self, people: list[Observation]) -> None:
@@ -553,7 +610,11 @@ class _Session:
             self.parties.join_weak(pb, a.track_id, t=self.t, events=self.events, bond=bond)
 
     def party_for(self, track_id: int) -> int:
-        """Grupo de quem precisa ter posse. Nasce aqui se ainda não existe."""
+        """Grupo de quem precisa ter posse. Nasce aqui se ainda não existe.
+
+        Com arquivo, o grupo guardado da pessoa volta antes (#192): o
+        depositante ou o dono apontado pode estar fora de `pessoas_vistas`."""
+        self._restaura_grupo(track_id)
         existente = self.parties.party_of(track_id)
         if existente is not None:
             return existente
@@ -1320,6 +1381,7 @@ class LiveSession:
         s.registry.archive_terminal_bags()
         s.registry.expire_idle_aliases(s.t)
         s.esquece_estado_encerrado()
+        s.guarda_grupos_ociosos()
 
     @property
     def t(self) -> float:
@@ -1353,7 +1415,15 @@ class LiveSession:
         return self._s.linker.links().get(track_id, track_id)
 
     def party_of(self, track_id: int) -> int | None:
-        return self._s.parties.party_of(self.canonical_person(track_id))
+        """Grupo da pessoa por trás do track; com arquivo, lê o grupo ocioso
+        no disco sem trazê-lo de volta à RAM (#192)."""
+        pessoa = self.canonical_person(track_id)
+        s = self._s
+        grupo = s.parties.party_of(pessoa)
+        if grupo is not None or not s.registry.archiving:
+            return grupo
+        guardado = s.registry.archive_call("idle_party_of", pessoa)
+        return None if guardado is None else guardado.party_id
 
     # --- apontar --------------------------------------------------------
 

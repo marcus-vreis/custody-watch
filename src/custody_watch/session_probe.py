@@ -34,9 +34,11 @@ RETENTION = {
     "gate_tracks": "sessão inteira; última observação por raw_id, usada em velocidade plausível",
     "flag_people": "sessão inteira; drop pode deixar chave vazia, fila consulta identidades",
     "flags": "decaimento de score não expira registros; drop remove relação pessoa/bag",
-    "groups": "sessão inteira; posse de bag aponta para party_id",
-    "group_members": "sessão inteira; vínculos fortes/fracos e resolução de dono dependem deles",
-    "party_membership": "sessão inteira; pessoa para grupo canônico",
+    "groups": "sessão inteira sem arquivo; com arquivo opt-in, grupo sem custódia aberta e "
+    "com membros ociosos vai para o disco e volta quando um membro reaparece (#192)",
+    "group_members": "acompanha groups; vínculos fortes/fracos e resolução de dono dependem deles",
+    "party_membership": "acompanha groups; pessoa para grupo canônico",
+    "person_seen": "só com arquivo opt-in; identidades vistas dentro de alias_idle_s (#192)",
     "missing": "por bag ausente, removido ao reaparecer; com arquivo opt-in, sai quando a "
     "custódia fica terminal ou AMBIGUA (#192)",
     "pending_bags": "rest_confirm_s; forget_stale_pending poda candidatos que sumiram",
@@ -199,6 +201,7 @@ class SessionProbe:
                 "groups": len(s.parties._parties),
                 "group_members": sum(len(p.members) for p in s.parties._parties.values()),
                 "party_membership": len(s.parties._party_of),
+                "person_seen": len(s.pessoas_vistas),
                 "missing": len(s.missing),
                 "pending_bags": len(s.pending_bags),
                 "pending_bag_samples": sum(len(b.amostras) for b in s.pending_bags.values()),

@@ -58,6 +58,7 @@ def test_colecao_nova_exige_atualizar_instrumentacao_e_contrato_de_retencao():
                 "proximity_flagged",
                 "contact_flagged",
                 "together_since",
+                "pessoas_vistas",
             },
         ),
         (state.registry, {"_bags", "_by_track", "_unresolved", "_alias_seen"}),

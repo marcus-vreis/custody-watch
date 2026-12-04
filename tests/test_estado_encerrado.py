@@ -80,7 +80,8 @@ def _identidade_viva(sessao, janela):
 
 def _observavel(sessao):
     s = sessao._s
-    pessoas = sorted({p for p in s.flags.people()} | set(s.parties._party_of))
+    # Toda identidade da sessão, não só as que têm grupo na RAM.
+    pessoas = sorted(set(s.linker._windows) | set(s.flags.people()))
     return {
         "eventos": [e.to_dict() for e in sessao.events],
         "fila": sessao.queue(),
