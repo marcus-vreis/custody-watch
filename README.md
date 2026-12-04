@@ -363,7 +363,7 @@ not acquire those inputs or infer missing provenance.
 
 ## Deployment
 
-A CPU-only image is built from the [`Dockerfile`](Dockerfile). PyTorch comes from the CPU wheel index, so there are no CUDA libraries; the image is about 2.8 GB (measured with `docker image inspect` on `python:3.12-slim`, torch 2.15.0+cpu). It is not published to any registry: build it yourself.
+A CPU-only image is built from the [`Dockerfile`](Dockerfile). PyTorch comes from the CPU wheel index, so there are no CUDA libraries; the image is about 2.8 GB (measured with `docker image inspect` on `python:3.12-slim`, torch 2.15.0+cpu). It is not published to any registry: build it yourself. Third-party packages are pinned in [`docker/constraints.txt`](docker/constraints.txt) (the versions the image was verified with) and installed binary-only; refresh the file when you bump a dependency.
 
 ```sh
 docker build -t custody-watch:cpu .
