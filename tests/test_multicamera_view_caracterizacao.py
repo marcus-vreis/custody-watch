@@ -288,20 +288,45 @@ def test_busca_para_tras_nao_depende_do_que_foi_consultado_antes(tmp_path):
         assert view.snapshot(t) == seen[t] == fresh.snapshot(t)
 
 
-def test_achado_tracks_da_imagem_aliasam_a_lista_interna_do_cache(tmp_path):
-    # ACHADO (issue aberta, nao corrigido aqui): `image["tracks"]` e `tracks` devolvem a lista
-    # interna do cache; mutar o snapshot corrompe os seguintes. O servidor so serializa, entao
-    # nao ha efeito hoje. `last_tracks` e montada a cada chamada (lista nova, dicts novos).
+def _destroy(node):
+    """Esvazia recursivamente todo dict e lista do snapshot (pior caso de um consumidor)."""
+    if isinstance(node, dict):
+        for child in node.values():
+            _destroy(child)
+        node.clear()
+    elif isinstance(node, list):
+        for child in node:
+            _destroy(child)
+        node.clear()
+
+
+def test_mutar_o_snapshot_nao_altera_os_seguintes(tmp_path):
+    # Contrato mudado de proposito (#184): o snapshot devolve copias das trilhas. Antes, `tracks`
+    # e `image["tracks"]` eram a lista interna do cache e mutar o retorno corrompia os seguintes.
+    # Cobre tambem os dicts/listas aninhados (`track_key`, `bbox`) de `last_tracks`.
+    view = _view(tmp_path)
+    expected = _view(tmp_path)
+    times = [0, 0.5, 1, 2.5, 3.5, 5]
+    for t in times:
+        _destroy(view.snapshot(t))
+
+    for t in times:
+        assert view.snapshot(t) == expected.snapshot(t)
+
+
+def test_mutar_tracks_da_imagem_nao_altera_tracks_nem_o_cache(tmp_path):
     view = _view(tmp_path)
     first = view.snapshot(2.5)["cameras"][0]
-    first["last_tracks"].clear()
-    assert len(view.snapshot(2.5)["cameras"][0]["last_tracks"]) == 2
-
+    assert first["image"]["tracks"] and first["tracks"]
+    assert first["image"]["tracks"] is not first["tracks"]
     first["image"]["tracks"].clear()
+    first["tracks"][0]["track_key"]["local_track_id"] = -1
+    first["last_tracks"][0]["bbox"].append(99)
 
     again = view.snapshot(2.5)["cameras"][0]
-    assert again["image"]["tracks"] == []
-    assert again["tracks"] == []
+    assert len(again["image"]["tracks"]) == 2
+    assert again["tracks"][0]["track_key"]["local_track_id"] != -1
+    assert 99 not in again["last_tracks"][0]["bbox"]
 
 
 def test_snapshot_tem_schema_e_cameras_em_ordem_de_id(tmp_path):
