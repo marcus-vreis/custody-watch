@@ -234,17 +234,15 @@ def _snapshot(source: Path, output: Path) -> dict:
     validation = _json(output / "validation.json")
     assert validation["importer_sha256"] == file_digest(Path(public_multicamera.__file__))
     validation["importer_sha256"] = VOLATILE
-    # A ordem é a de `sorted(Path)`, que depende do SO (Windows ignora maiúsculas; achado, issue).
-    ordered = [Path(item["path"]) for item in validation["inputs"]]
+    # Ordem por string e separador posix: iguais em Windows e Linux (#187, itens 1 e 4).
+    ordered = [item["path"] for item in validation["inputs"]]
     assert ordered == sorted(ordered)
-    validation["inputs"].sort(key=lambda item: Path(item["path"]).as_posix())
     for item in validation["inputs"]:
-        # `path` é `str(Path)` relativo à fonte: separador do sistema (achado, ver issue).
-        assert item["path"] == str(Path(item["path"]))
+        assert "\\" not in item["path"]
         file = source / item["path"]
         assert item["size_bytes"] == file.stat().st_size
         assert item["sha256"] == file_digest(file)
-        item.update(path=Path(item["path"]).as_posix(), size_bytes=VOLATILE, sha256=VOLATILE)
+        item.update(size_bytes=VOLATILE, sha256=VOLATILE)
     snap["validation"] = validation
     return snap
 
@@ -298,7 +296,7 @@ def test_registro_importado_carrega_e_o_fim_do_recorte_e_visitado(tmp_path, monk
     ]
 
 
-def test_falha_na_integracao_deixa_registro_mas_nao_relatorio(tmp_path, monkeypatch):
+def test_falha_na_integracao_nao_deixa_saida_nem_temporario(tmp_path, monkeypatch):
     class Boom(public_multicamera.FrameImages):
         def get(self, *args):
             raise RuntimeError("falha de integração")
@@ -316,10 +314,8 @@ def test_falha_na_integracao_deixa_registro_mas_nao_relatorio(tmp_path, monkeypa
             code_revision="rev",
         )
 
-    files = _files(output)
-    assert "registry.json" in files
-    assert "projection-errors.json" not in files
-    assert "validation.json" not in files
+    assert not output.exists()
+    assert list(tmp_path.glob(".out*")) == []
 
 
 # --- recusas na ordem em que acontecem ---------------------------------------------------------
@@ -523,18 +519,20 @@ def test_video_com_fps_diferente_do_da_calibracao_recusa_e_libera_a_captura(tmp_
         )
 
     assert [c.released for c in captures.instances] == [True]
-    # A saída já foi criada e fica parcial: nova tentativa no mesmo diretório é recusada.
-    assert (tmp_path / "out" / "Camera_0000").is_dir()
-    assert not (tmp_path / "out" / "Camera_0000" / "sample.avi").exists()
-    with pytest.raises(ValueError, match="output já existe"):
-        build_sample(
-            "nvidia",
-            source,
-            tmp_path / "out",
-            [0, 3],
-            ["Camera_0000", "Camera_0001"],
-            code_revision="rev",
-        )
+    # Nada fica no destino nem ao lado dele: a nova tentativa não é bloqueada (#187, item 3).
+    assert not (tmp_path / "out").exists()
+    assert list(tmp_path.glob(".out*")) == []
+    _write_mp4(source / "Camera_0000.mp4", fps=30)
+    report = build_sample(
+        "nvidia",
+        source,
+        tmp_path / "out",
+        [0, 3],
+        ["Camera_0000", "Camera_0001"],
+        code_revision="rev",
+    )
+    assert (tmp_path / "out" / "validation.json").is_file()
+    assert report["integration_status"] == "passed"
 
 
 def test_video_ausente_recusa_com_a_mesma_mensagem(tmp_path):
@@ -551,8 +549,8 @@ def test_video_ausente_recusa_com_a_mesma_mensagem(tmp_path):
             code_revision="rev",
         )
 
-    assert (tmp_path / "out" / "Camera_0000" / "predictions.jsonl").is_file()
-    assert not (tmp_path / "out" / "Camera_0001" / "sample.avi").exists()
+    assert not (tmp_path / "out").exists()
+    assert list(tmp_path.glob(".out*")) == []
 
 
 @pytest.mark.parametrize(
@@ -616,8 +614,8 @@ def test_imagem_ausente_ou_com_dimensoes_erradas_recusa_e_libera_o_escritor(
         build_sample("wildtrack", source, tmp_path / "out", [0, 5], ["C1", "C2"], code_revision="r")
 
     assert len(writers.instances) == 2 and all(w.released for w in writers.instances)
-    assert (tmp_path / "out" / "C1" / "manifest.json").is_file()
-    assert not (tmp_path / "out" / "C2" / "manifest.json").exists()
+    assert not (tmp_path / "out").exists()
+    assert list(tmp_path.glob(".out*")) == []
 
 
 # --- read_nvidia_prefix ------------------------------------------------------------------------
@@ -689,14 +687,27 @@ def test_prefixo_json_invalido_em_chave_vira_incompleto_e_nao_jsondecodeerror(tm
         _prefix(tmp_path, '{"0": [], nao-json: 1}', [0, 1])
 
 
-def test_prefixo_tolerante_aceita_virgulas_extras_e_falta_de_virgula(tmp_path):
-    # Achado (issue): o leitor não valida os separadores; aceita o que o JSON recusaria.
-    assert _prefix(tmp_path, '{,, "0": [] "1": [2],}', [0, 1]) == {"0": [], "1": [2]}
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{,, "0": [] "1": [2],}',  # vírgulas extras e falta de vírgula
+        '{, "0": [], "1": [2]}',  # vírgula antes do primeiro par
+        '{"0": [], , "1": [2]}',  # vírgula dupla
+        '{"0": [] "1": [2]}',  # falta de vírgula
+        '{"0": []; "1": [2]}',  # separador que não é vírgula
+        '{1: [], "0": [], "1": [2]}',  # chave inteira, mesmo não pedida (#187, item 2)
+        '{null: 1, "0": [], "1": [2]}',
+    ],
+)
+def test_prefixo_recusa_separadores_e_chaves_que_o_json_recusaria(tmp_path, text):
+    with pytest.raises(ValueError, match="prefixo GT: JSON inválido"):
+        _prefix(tmp_path, text, [0, 1])
 
 
-def test_prefixo_tolerante_aceita_chave_nao_textual_que_nao_e_pedida(tmp_path):
-    # Achado (issue): `{1: []}` não é JSON, mas a chave inteira é decodificada e ignorada.
-    assert _prefix(tmp_path, '{1: [], "0": [], "1": [2]}', [0, 1]) == {"0": [], "1": [2]}
+def test_prefixo_aceita_espacos_json_ao_redor_da_virgula(tmp_path):
+    text = '{"0": [1]\n\t,\r\n "1": [2] ,  "2": [3]'
+
+    assert _prefix(tmp_path, text, [0, 1, 2]) == {"0": [1], "1": [2], "2": [3]}
 
 
 def test_prefixo_pedidos_vazios_devolvem_vazio_apos_o_primeiro_valor(tmp_path):
@@ -705,7 +716,68 @@ def test_prefixo_pedidos_vazios_devolvem_vazio_apos_o_primeiro_valor(tmp_path):
         _prefix(tmp_path, "{}", [])
 
 
-def test_prefixo_com_chave_nao_hashable_levanta_typeerror(tmp_path):
-    # Achado menor (mesma causa do tolerante): `{[1]: 2}` decodifica uma lista como chave.
-    with pytest.raises(TypeError):
+def test_prefixo_com_chave_nao_textual_nao_vira_typeerror(tmp_path):
+    # Antes `{[1]: 2}` decodificava uma lista como chave e estourava TypeError ao hashear.
+    with pytest.raises(ValueError, match="prefixo GT: JSON inválido"):
         _prefix(tmp_path, '{[1]: 2, "0": []}', [0])
+
+
+# --- destino atômico e relatório portátil (#187) -----------------------------------------------
+
+
+def test_saida_so_aparece_completa_e_nao_toca_no_que_ja_existia(tmp_path, monkeypatch):
+    (tmp_path / ".out.tmp").write_text("meu", encoding="utf-8")  # nome parecido, de terceiros
+    (tmp_path / "outro").mkdir()
+    seen = {}
+    original = public_multicamera._verify_integration
+
+    def spy(request, camera):
+        seen["during"] = request.output
+        assert not (tmp_path / "out").exists()  # destino só aparece no fim
+        return original(request, camera)
+
+    monkeypatch.setattr(public_multicamera, "_verify_integration", spy)
+
+    _wildtrack(tmp_path)
+
+    assert seen["during"].parent == tmp_path and seen["during"].name != "out"
+    assert not seen["during"].exists()
+    assert (tmp_path / "out" / "validation.json").is_file()
+    assert (tmp_path / ".out.tmp").read_text(encoding="utf-8") == "meu"
+    assert (tmp_path / "outro").is_dir()
+    assert sorted(p.name for p in tmp_path.iterdir()) == [".out.tmp", "out", "outro", "source"]
+
+
+def test_falha_no_meio_limpa_so_o_que_a_execucao_criou(tmp_path):
+    source = _wildtrack_source(tmp_path / "source")
+    (source / "Image_subsets" / "C2" / "00000005.png").unlink()
+    (tmp_path / "vizinho.txt").write_text("fica", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="imagem ausente"):
+        build_sample("wildtrack", source, tmp_path / "out", [0, 5], ["C1", "C2"], code_revision="r")
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["source", "vizinho.txt"]
+    assert (source / "Image_subsets" / "C1" / "00000000.png").is_file()
+
+
+def test_saida_cria_pais_ausentes(tmp_path):
+    source = _wildtrack_source(tmp_path / "source")
+
+    build_sample(
+        "wildtrack", source, tmp_path / "a" / "b" / "out", [0, 5], ["C1", "C2"], code_revision="r"
+    )
+
+    assert (tmp_path / "a" / "b" / "out" / "registry.json").is_file()
+
+
+def test_relatorio_novo_usa_posix_e_ordena_por_string(tmp_path):
+    _, output, report = _wildtrack(tmp_path)
+
+    paths = [item["path"] for item in report["inputs"]]
+    assert paths == [item["path"] for item in _json(output / "validation.json")["inputs"]]
+    assert paths == sorted(paths)
+    assert not any("\\" in path for path in paths)
+    # `I` (maiúsculo) vem antes de `a` por string; `sorted(Path)` no Windows invertia.
+    assert paths[0].startswith("Image_subsets/")
+    assert "annotations_positions/00000000.json" in paths
+    assert "calibrations/extrinsic/extr_CVLab1.xml" in paths

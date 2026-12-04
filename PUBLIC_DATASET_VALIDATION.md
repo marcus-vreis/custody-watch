@@ -129,8 +129,17 @@ Para WILDTRACK, espera a estrutura publicada com `Image_subsets/`,
 .venv\Scripts\python.exe scripts/serve_multicamera.py outputs/wildtrack-sample/registry.json
 ```
 
-Use diretórios novos. Uma falha de leitura/escrita pode deixar um recorte parcial;
-a ausência de `validation.json` com sucesso impede tratá-lo como execução válida.
+Use diretórios novos (o destino não pode existir). O importador monta o recorte em um
+diretório temporário `.<destino>.<id>.tmp` ao lado do destino e o renomeia no fim; se
+algo falhar, só esse temporário é removido e nada fica no destino, então a mesma
+chamada pode ser repetida. Diretórios pai que faltavam podem permanecer vazios.
+
+Formato de `validation.json` em `inputs[]`: `path` é relativo à fonte, com `/` em qualquer
+sistema, e a lista é ordenada por essa string. O registro versionado
+[2026-11-06](validation/public-multicamera-2026-11-06.json) foi gerado antes disso, no
+Windows, e mantém `\` e a ordem de então; ele não foi regenerado. Quem lê `inputs[].path`
+deve aceitar os dois separadores (trocar `\` por `/`). Não há leitor no código que dependa
+disso hoje.
 
 ## Declarações de contato — atualização de 2026-11-07
 
