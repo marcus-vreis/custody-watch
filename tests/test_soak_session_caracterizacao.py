@@ -231,7 +231,7 @@ def test_journal_conta_registros_e_termina_como_interrompido_por_leitura(
     assert len(rows) == _summary(out)["journal_records"]
     # ACHADO: o fim normal da corrida grava segment_interrupted/read_failed (a chamada
     # finish_segment(interrupted=True, reason="read_failed") roda sempre). Travado como
-    # está; ver a issue aberta para este PR.
+    # está; ver a issue #181.
     assert rows[-1]["kind"] == "segment_interrupted"
     assert rows[-1]["payload"]["reason"] == "read_failed"
 
