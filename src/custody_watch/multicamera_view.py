@@ -128,7 +128,7 @@ class _CameraTimeline:
             "frame_t": None if row is None else row["t"],
             "time_interval_s": None if row is None else row["time_interval_s"],
             "image": image,
-            "tracks": row["tracks"] if status == "observed" else [],
+            "tracks": row["tracks"] if row is not None and status == "observed" else [],
             "last_tracks": last_tracks,
         }
 

@@ -426,8 +426,10 @@ def test_video_verificado_anuncia_midia_video_na_config_e_na_imagem(tmp_path):
 
 @pytest.mark.parametrize("t", [True, "1", None, float("nan"), float("-inf")])
 def test_tempo_invalido_e_recusado_antes_de_qualquer_camera(tmp_path, t):
+    view = _view(tmp_path)
+
     with pytest.raises(ValueError, match="tempo do replay"):
-        _view(tmp_path).snapshot(t)
+        view.snapshot(t)
 
 
 def test_tempo_inteiro_e_devolvido_como_float(tmp_path):

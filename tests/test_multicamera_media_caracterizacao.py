@@ -401,8 +401,9 @@ def test_esquema_de_quadro_sem_deteccao_usa_a_mesma_moldura_do_cache_inteiro(tmp
     svg = _svg(tmp_path, "cam-b", 1)
 
     assert 'viewBox="0 0 400.0 240.0"' in svg
-    assert "<text" in svg and svg.count("<text") == 1
-    assert "Pessoa" not in svg and "Mala" not in svg
+    assert svg.count("<text") == 1
+    assert "Pessoa" not in svg
+    assert "Mala" not in svg
     assert svg.endswith("Esquema sintético · cam-b · mídia 2s</text></svg>")
 
 
