@@ -53,6 +53,13 @@ ASSETS = {
     "/assets/contact_review_ui.js": ("contact_review_ui.js", "text/javascript; charset=utf-8"),
     "/assets/review_queue.js": ("review_queue.js", "text/javascript; charset=utf-8"),
     "/assets/review_queue_ui.js": ("review_queue_ui.js", "text/javascript; charset=utf-8"),
+    "/assets/multicamera_model.js": ("multicamera_model.js", "text/javascript; charset=utf-8"),
+    "/assets/multicamera_map.js": ("multicamera_map.js", "text/javascript; charset=utf-8"),
+    "/assets/multicamera_cards.js": ("multicamera_cards.js", "text/javascript; charset=utf-8"),
+    "/assets/multicamera_transport.js": (
+        "multicamera_transport.js",
+        "text/javascript; charset=utf-8",
+    ),
 }
 
 CSP = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'"

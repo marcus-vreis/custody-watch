@@ -44,6 +44,10 @@ def test_pagina_usa_assets_locais_e_nao_codigo_inline(replay_server):
     assert "/assets/map_positions.js" in text
     assert "/assets/camera_inspector.js" in text
     assert "/assets/camera_wall.js" in text
+    assert "/assets/multicamera_model.js" in text
+    assert "/assets/multicamera_map.js" in text
+    assert "/assets/multicamera_cards.js" in text
+    assert "/assets/multicamera_transport.js" in text
     assert 'id="layout-mosaic"' in text
     assert 'id="layout-focus"' in text
     assert "/assets/contact_review.js" in text
@@ -72,6 +76,10 @@ def test_pagina_usa_assets_locais_e_nao_codigo_inline(replay_server):
         "review_queue.js",
         "review_queue_ui.js",
         "camera_wall.js",
+        "multicamera_model.js",
+        "multicamera_map.js",
+        "multicamera_cards.js",
+        "multicamera_transport.js",
     ):
         with _get(replay_server, "/assets/" + asset) as response:
             assert "javascript" in response.headers["Content-Type"]
