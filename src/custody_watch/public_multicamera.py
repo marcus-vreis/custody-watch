@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 import platform
 import re
+import shutil
+import uuid
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import cv2
@@ -65,10 +67,32 @@ def _field(row, name):
     return row[name] if name in row else row[alternate]
 
 
-def _skip_separators(text: str, position: int) -> int:
-    while position < len(text) and text[position] in " \r\n\t,":
+def _next_key(text: str, position: int, first: bool) -> int | None:
+    """Posição da próxima chave, ou None se o objeto fechou ou o texto foi cortado.
+
+    Entre pares há exatamente uma vírgula (espaço JSON ao redor); o resto é JSON inválido.
+    """
+    position = _skip_json_space(text, position)
+    if position >= len(text) or text[position] == "}":
+        return None
+    if not first:
+        if text[position] != ",":
+            raise ValueError(_INVALID_PREFIX)
+        position = _skip_json_space(text, position + 1)
+        if position >= len(text) or text[position] == "}":
+            return None
+    if text[position] == ",":
+        raise ValueError(_INVALID_PREFIX)
+    return position
+
+
+def _skip_json_space(text: str, position: int) -> int:
+    while position < len(text) and text[position] in " \r\n\t":
         position += 1
     return position
+
+
+_INVALID_PREFIX = "prefixo GT: JSON inválido (separador ou chave)"
 
 
 def _skip_space(text: str, position: int) -> int:
@@ -78,11 +102,17 @@ def _skip_space(text: str, position: int) -> int:
 
 
 def _read_entry(text: str, position: int, decoder: json.JSONDecoder, seen: set):
-    """Próximo par chave/valor do prefixo, ou None se o objeto acabou ou o texto foi cortado."""
-    position = _skip_separators(text, position)
-    if position == len(text) or text[position] == "}":
+    """Próximo par chave/valor do prefixo, ou None se o objeto acabou ou o texto foi cortado.
+
+    Recusa o que um prefixo de JSON válido não teria: vírgula ausente ou sobrando e chave
+    que não é texto.
+    """
+    position = _next_key(text, position, first=not seen)
+    if position is None:
         return None
     key, position = decoder.raw_decode(text, position)
+    if not isinstance(key, str):
+        raise ValueError(_INVALID_PREFIX)
     if key in seen:
         raise ValueError("frame duplicado no prefixo GT")
     seen.add(key)
@@ -618,11 +648,13 @@ def _report(
         ],
         "inputs": [
             {
-                "path": str(path.relative_to(request.source)),
+                "path": relative,
                 "size_bytes": path.stat().st_size,
                 "sha256": file_digest(path),
             }
-            for path in sorted(inputs)
+            for relative, path in sorted(
+                (path.relative_to(request.source).as_posix(), path) for path in inputs
+            )
         ],
     }
 
@@ -646,7 +678,28 @@ def build_sample(
     cameras, observations = load(source, frame_ids, camera_ids, inputs)
     if len({camera.source_fps for camera in cameras}) != 1:
         raise ValueError("fps diferentes exigem outro protocolo de sincronização")
-    output.mkdir(parents=True)
+    return _build_atomically(request, source_revision, cameras, observations, inputs)
+
+
+def _build_atomically(request, source_revision, cameras, observations, inputs) -> dict:
+    """Monta tudo ao lado do destino e só o renomeia no fim; falha não deixa saída parcial."""
+    output = request.output
+    output.parent.mkdir(parents=True, exist_ok=True)
+    staging = output.with_name(f".{output.name}.{uuid.uuid4().hex}.tmp")
+    staging.mkdir()
+    try:
+        report = _build_into(
+            replace(request, output=staging), source_revision, cameras, observations, inputs
+        )
+        staging.rename(output)
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    return report
+
+
+def _build_into(request, source_revision, cameras, observations, inputs) -> dict:
+    output = request.output
     registry_cameras, reports, error_rows = [], [], []
     for camera in cameras:
         registry_camera, report, errors = _import_camera(
