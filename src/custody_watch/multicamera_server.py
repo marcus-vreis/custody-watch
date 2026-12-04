@@ -1,8 +1,14 @@
-"""Servidor local do laboratório: assets fixos, snapshots e imagens qualificadas."""
+"""Servidor do laboratório: assets fixos, snapshots e imagens qualificadas.
+
+Escuta em loopback por padrão. Outro endereço (p.ex. `0.0.0.0` num container)
+exige o token de `CUSTODY_WATCH_TOKEN`, pelo mesmo mecanismo do `serve`
+(`acesso.py`): Bearer ou cookie de sessão em toda rota menos `/healthz`.
+"""
 
 from __future__ import annotations
 
 import json
+import socket
 from collections.abc import Iterable
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -11,9 +17,29 @@ from urllib.parse import parse_qs, urlsplit
 
 import cv2
 
+from .acesso import (
+    MENSAGEM_TOKEN_FRACO,
+    TOKEN_ENV,
+    Sessoes,
+    bearer_confere,
+    cabecalho_cookie,
+    cookie_de_sessao,
+    token_valido,
+)
 from .multicamera_media import FrameImages
 from .multicamera_view import ReplayView
-from .servidor import cabecalhos, host_aceito, nomes_aceitos
+from .servidor import (
+    CURINGAS,
+    DESAFIO,
+    ENTRADA,
+    HOST_PADRAO,
+    ROTA_LIVRE,
+    ROTA_SESSAO,
+    cabecalhos,
+    host_aceito,
+    nomes_aceitos,
+    so_nesta_maquina,
+)
 
 ASSETS = {
     "/": ("multicamera.html", "text/html; charset=utf-8"),
@@ -28,6 +54,14 @@ ASSETS = {
     "/assets/review_queue.js": ("review_queue.js", "text/javascript; charset=utf-8"),
     "/assets/review_queue_ui.js": ("review_queue_ui.js", "text/javascript; charset=utf-8"),
 }
+
+CSP = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'"
+# O formulário de token herdado do `serve` traz script e estilo inline: só ele ganha
+# 'unsafe-inline', e sem nenhum recurso externo além do POST /sessao da própria origem.
+CSP_ENTRADA = (
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+    "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+)
 
 # Teto do corpo descartado numa recusa de escrita; acima disso responde e fecha sem ler.
 REFUSED_BODY_DRAIN_LIMIT = 256 * 1024
@@ -70,18 +104,54 @@ class ReplayServer(ThreadingHTTPServer):
         *,
         port: int = 8766,
         allowed_hosts: Iterable[str] = (),
+        host: str = HOST_PADRAO,
+        token: str | None = None,
     ):
-        """`allowed_hosts`: nomes extras que o Host pode trazer, além dos desta máquina."""
+        """`allowed_hosts`: nomes extras que o Host pode trazer, além dos desta máquina.
+
+        `host`: endereço de escuta. Fora desta máquina o `token` é obrigatório; com
+        token, toda rota menos `/healthz` exige o token ou uma sessão trocada por ele.
+        """
+        if token is not None and not token_valido(token):
+            raise ValueError(MENSAGEM_TOKEN_FRACO)
+        if token is None and not so_nesta_maquina(host):
+            raise ValueError(
+                f"recusado escutar em {host} sem {TOKEN_ENV}: o laboratório não tem TLS "
+                f"nem outra identificação, e qualquer um que alcance a porta veria as "
+                f"câmeras. Defina a variável de ambiente {TOKEN_ENV}"
+            )
+        self._token = token.encode("ascii") if token is not None else None
+        self.sessoes = Sessoes()
         # Validar também o intervalo da interface antes de abrir a porta.
         self.config = view.config()
         self.view = view
         self.images = images
-        self._names = nomes_aceitos("127.0.0.1", allowed_hosts)
-        super().__init__(("127.0.0.1", port), _Handler)
+        self._names = nomes_aceitos(host, allowed_hosts)
+        self._wildcard = host.strip("[]") in CURINGAS
+        if ":" in host:
+            self.address_family = socket.AF_INET6
+        super().__init__((host, port), _Handler)
+
+    @property
+    def requires_token(self) -> bool:
+        return self._token is not None
 
     def accepts_host(self, authority: str | None) -> bool:
         """Barra DNS rebinding: o navegador manda o nome do atacante no Host."""
-        return host_aceito(authority, self._names, porta=self.server_port, porta_padrao=80)
+        return host_aceito(
+            authority,
+            self._names,
+            porta=self.server_port,
+            porta_padrao=80,
+            qualquer_ip=self._wildcard,
+        )
+
+    def accepts_bearer(self, values: Iterable[str]) -> bool:
+        return self._token is not None and bearer_confere(values, self._token)
+
+    def accepts_cookie(self, values: Iterable[str]) -> bool:
+        value = cookie_de_sessao(values)
+        return value is not None and self.sessoes.valida(value)
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -110,23 +180,64 @@ class _Handler(BaseHTTPRequestHandler):
             return False
         hosts = cabecalhos(self.headers, "Host")
         authority = hosts[0] if len(hosts) == 1 else None
-        if self.server.accepts_host(authority):
+        if not self.server.accepts_host(authority):
+            self.close_connection = True
+            self._drain_refused_body()
+            self.send_error(HTTPStatus.MISDIRECTED_REQUEST, "Host nao permitido")
+            return False
+        if not self._authorized():
+            self._refuse_unauthorized()
+            return False
+        return True
+
+    def _authorized(self) -> bool:
+        """Com token: Bearer em qualquer rota; cookie de sessão em todas menos a que
+        cria sessão, para um cookie não se renovar sozinho. `/healthz` fica livre."""
+        server = self.server
+        if not server.requires_token:
             return True
+        route = urlsplit(self.path).path
+        if route == ROTA_LIVRE:
+            return True
+        if server.accepts_bearer(self.headers.get_all("Authorization") or []):
+            return True
+        return route != ROTA_SESSAO and server.accepts_cookie(self.headers.get_all("Cookie") or [])
+
+    def _refuse_unauthorized(self):
+        """401 sem ecoar nada do pedido; a página sem credencial vira o formulário
+        do `serve`, que troca o token por cookie."""
         self.close_connection = True
         self._drain_refused_body()
-        self.send_error(HTTPStatus.MISDIRECTED_REQUEST, "Host nao permitido")
-        return False
+        csp = CSP
+        if self.command == "GET" and urlsplit(self.path).path == "/":
+            kind, body, csp = "text/html; charset=utf-8", ENTRADA.encode("utf-8"), CSP_ENTRADA
+        else:
+            kind = "application/json; charset=utf-8"
+            body = json.dumps(
+                {"error": f"autenticação exigida: Authorization: Bearer com o {TOKEN_ENV}"},
+                ensure_ascii=False,
+            ).encode("utf-8")
+        self._send(401, kind, body, extras=(("WWW-Authenticate", DESAFIO),), csp=csp)
 
-    def _send(self, status: int, content_type: str, data: bytes):
+    def _start_session(self):
+        self._drain_refused_body()
+        value = self.server.sessoes.cria()
+        self.send_response(204)
+        self.send_header("Set-Cookie", cabecalho_cookie(value, cifrado=False))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def _send(self, status: int, content_type: str, data: bytes, extras=(), csp: str = CSP):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
+        for name, value in extras:
+            self.send_header(name, value)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header(
-            "Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'"
-        )
+        self.send_header("Content-Security-Policy", csp)
         try:
             self.end_headers()
             if self.command != "HEAD":
@@ -201,7 +312,15 @@ class _Handler(BaseHTTPRequestHandler):
         except OSError:
             return  # inclui TimeoutError: corpo anunciado que não chega
 
-    do_POST = do_PUT = do_PATCH = do_DELETE = _refuse_write
+    do_PUT = do_PATCH = do_DELETE = _refuse_write
+
+    def do_POST(self):
+        # Só o login por token escreve algo (um cookie de sessão); o Bearer já foi
+        # conferido em parse_request. Qualquer outra rota segue recusada com 501.
+        if self.server.requires_token and urlsplit(self.path).path == ROTA_SESSAO:
+            self._start_session()
+        else:
+            self._refuse_write()
 
     def log_message(self, *_args):
         # Não registrar query strings ou caminhos das fontes na saída HTTP.

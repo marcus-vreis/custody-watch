@@ -1178,4 +1178,15 @@ document.getElementById("entrada").addEventListener("submit", async (evento) => 
 """Corpo do 401 da página: só o formulário, sem nada do painel."""
 
 
-__all__ = ["HOST_PADRAO", "PORTA_PADRAO", "Servidor", "contexto_tls", "so_nesta_maquina"]
+__all__ = [
+    "CURINGAS",
+    "DESAFIO",
+    "ENTRADA",
+    "HOST_PADRAO",
+    "PORTA_PADRAO",
+    "ROTA_LIVRE",
+    "ROTA_SESSAO",
+    "Servidor",
+    "contexto_tls",
+    "so_nesta_maquina",
+]

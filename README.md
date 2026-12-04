@@ -104,7 +104,7 @@ and explicit timing uncertainty. Open the visual lab with:
 .venv\Scripts\python.exe scripts/serve_multicamera.py tests/fixtures/multicamera/two-cameras/registry.json
 ```
 
-Browse to `http://127.0.0.1:8766` (or set `--port`). The server checks the `Host`
+Browse to `http://127.0.0.1:8766` (or set `--port`; `--host` changes the listen address, and any non-loopback one requires `CUSTODY_WATCH_TOKEN`, see [Deployment](#deployment)). The server checks the `Host`
 header (DNS-rebinding defence) and answers `421` for any name other than
 `localhost`, `127.0.0.1` and `[::1]` on its own port; behind a local tunnel or
 proxy, add a name with `--allowed-host NAME` (repeatable, name only, no port).
@@ -372,9 +372,20 @@ docker run --rm custody-watch:cpu            # default command: `demo`, the synt
 
 - **User and volume.** The process runs as the unprivileged user `custody` (uid 10001). `/data` is the working directory and the only writable volume: put `--journal-dir`, the terminal archive and `replay`/`evaluate` outputs under it (those two commands refuse an `--output` outside the working directory). With a bind mount instead of a named volume, make the directory writable by uid 10001.
 - **Health.** `HEALTHCHECK` probes `GET /healthz` (see [`SECURITY.md`](SECURITY.md)). The default URL is the demo lab, `http://127.0.0.1:8766/healthz`. For `serve`, set `CUSTODY_WATCH_HEALTH_URL`, for example `https://127.0.0.1:8765/healthz`: off loopback the panel requires TLS, and the probe does not verify the certificate because it only talks to its own container.
-- **Network exposure.** The lab (`lab`, `demo`) always binds `127.0.0.1` inside the container, so `-p` cannot reach it; use it through `docker exec` or run it from a checkout. `serve` is the only server meant to be published, and it refuses a non-loopback `--host` without `--cert`, `--key` and the token.
+- **Network exposure.** `lab` and `demo` bind `127.0.0.1` unless `--host` says otherwise, and inside a container that address is unreachable through `-p`. To publish the demo, pass `--host 0.0.0.0` **and** the access token: any non-loopback `--host` is refused without `CUSTODY_WATCH_TOKEN` (same variable and mechanism as `serve`: `Authorization: Bearer` or a session cookie on every route except `/healthz`). The lab has no TLS, so off the machine the token and the session cookie cross the network in clear text: publish the port only on loopback (`-p 127.0.0.1:8766:8766`) or behind a TLS proxy you control. `serve` is the server meant for a real deployment and also requires `--cert` and `--key` off loopback.
 - **Secrets.** `CUSTODY_WATCH_TOKEN` and the webhook secret are passed at run time (`-e`, `--env-file`); nothing secret is baked into the image, and `.dockerignore` keeps `.env`, data, weights and outputs out of the build context.
 - **Weights and calibration** are not in the image. Mount them read-only and point to them.
+
+Publishing the demo (token generated on the spot, never written to a file; `-e NAME` forwards the variable without putting its value on the command line):
+
+```sh
+export CUSTODY_WATCH_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+docker run -d --name cw-demo -p 127.0.0.1:8766:8766 -e CUSTODY_WATCH_TOKEN custody-watch:cpu demo --host 0.0.0.0
+curl http://127.0.0.1:8766/healthz                                              # open: {"status": "ok"}
+curl -H "Authorization: Bearer $CUSTODY_WATCH_TOKEN" http://127.0.0.1:8766/api/config   # needs the token
+```
+
+In a browser, open `http://127.0.0.1:8766`: the page asks for the token once and keeps a session cookie. Keep the same port number on both sides of `-p`: the `Host` check compares the port, so `-p 18766:8766` answers `421` (or add the name with `--allowed-host`, which does not change the port rule).
 
 An example for a live source (the `serve` invocation below is not verified end to end: it needs weights, a calibration and a camera):
 

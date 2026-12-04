@@ -84,14 +84,32 @@ This describes what the code does today, not a hardening guarantee.
   and `Origin` checks as every other route (`421` for a foreign `Host`), needs
   no token, and has no write form.
 
-**Multicamera replay laboratory** (`scripts/serve_multicamera.py`,
-`src/custody_watch/multicamera_server.py`):
+**Multicamera replay laboratory** (`custody-watch lab` / `demo`,
+`scripts/serve_multicamera.py`, `src/custody_watch/multicamera_server.py`):
 
-- Always binds to `127.0.0.1`; only `--port` is configurable. No TLS and no
-  authentication, because it is meant for the local machine only.
+- Binds to `127.0.0.1` by default; `--host` changes the listen address (for
+  example `0.0.0.0` inside a container so that `docker run -p` can reach it).
+  Any address that is not `localhost` or a loopback IP literal needs
+  `CUSTODY_WATCH_TOKEN`, with the same rules as the live screen: the same
+  strength check, the same Bearer / session-cookie exchange (`POST /sessao`)
+  and the same login form, implemented once in `acesso.py` and `servidor.py`.
+  Without the variable the command refuses to start, with a message that names
+  it. With a token, every route except `GET /healthz` answers `401` until the
+  caller presents the token. `POST /sessao` is the only write route; every
+  other write method is still refused with `501`.
+- **No TLS.** Unlike the live screen, the lab has no `--cert`/`--key`. Off the
+  machine the token, the session cookie (sent without `Secure`) and the video
+  frames cross the network in clear text, and the token is the only barrier
+  against anyone who can reach the port. Publish the port only on loopback
+  (`-p 127.0.0.1:8766:8766`) or behind a TLS proxy you operate. A wildcard
+  listen address accepts any IP literal in `Host`, as the live screen does.
+  The lab does no `Origin` check; the `SameSite=Strict` cookie and the `Host`
+  check are the browser-facing defences.
+- On loopback without the variable there is no authentication, as before. A
+  token set in the environment now also protects the lab on loopback.
 - Validates the `Host` header like the live screen (`421`, connection closed,
-  no content leaked): only `localhost`, `127.0.0.1`, `[::1]` and any
-  `--allowed-host NAME` on its own port are accepted. This blocks DNS
+  no content leaked): only `localhost`, `127.0.0.1`, `[::1]`, the listen
+  address and any `--allowed-host NAME` on its own port are accepted. This blocks DNS
   rebinding; it is not authentication.
 - Serves fixed assets and read-only GET/HEAD routes; query parameters must match
   an exact expected set (`400` otherwise). POST, PUT, PATCH and DELETE are
