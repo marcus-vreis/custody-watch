@@ -361,6 +361,29 @@ producer's actual versions, parameters, weights hash and command. Keep videos,
 real caches, credentials and personal paths out of Git. The CPU evaluator does
 not acquire those inputs or infer missing provenance.
 
+## Deployment
+
+A CPU-only image is built from the [`Dockerfile`](Dockerfile). PyTorch comes from the CPU wheel index, so there are no CUDA libraries; the image is about 2.8 GB (measured with `docker image inspect` on `python:3.12-slim`, torch 2.15.0+cpu). It is not published to any registry: build it yourself.
+
+```sh
+docker build -t custody-watch:cpu .
+docker run --rm custody-watch:cpu            # default command: `demo`, the synthetic lab
+```
+
+- **User and volume.** The process runs as the unprivileged user `custody` (uid 10001). `/data` is the working directory and the only writable volume: put `--journal-dir`, the terminal archive and `replay`/`evaluate` outputs under it (those two commands refuse an `--output` outside the working directory). With a bind mount instead of a named volume, make the directory writable by uid 10001.
+- **Health.** `HEALTHCHECK` probes `GET /healthz` (see [`SECURITY.md`](SECURITY.md)). The default URL is the demo lab, `http://127.0.0.1:8766/healthz`. For `serve`, set `CUSTODY_WATCH_HEALTH_URL`, for example `https://127.0.0.1:8765/healthz`: off loopback the panel requires TLS, and the probe does not verify the certificate because it only talks to its own container.
+- **Network exposure.** The lab (`lab`, `demo`) always binds `127.0.0.1` inside the container, so `-p` cannot reach it; use it through `docker exec` or run it from a checkout. `serve` is the only server meant to be published, and it refuses a non-loopback `--host` without `--cert`, `--key` and the token.
+- **Secrets.** `CUSTODY_WATCH_TOKEN` and the webhook secret are passed at run time (`-e`, `--env-file`); nothing secret is baked into the image, and `.dockerignore` keeps `.env`, data, weights and outputs out of the build context.
+- **Weights and calibration** are not in the image. Mount them read-only and point to them.
+
+An example for a live source (the `serve` invocation below is not verified end to end: it needs weights, a calibration and a camera):
+
+```sh
+docker run -d --name custody-watch -p 8765:8765   -e CUSTODY_WATCH_TOKEN -e CUSTODY_WATCH_HEALTH_URL=https://127.0.0.1:8765/healthz   -v custody-data:/data -v "$PWD/site":/site:ro   custody-watch:cpu serve rtsp://camera/stream --calibration /site/ground.json   --weights /site/yolo26n.pt --host 0.0.0.0 --cert /site/cert.pem --key /site/key.pem   --journal-dir journal --archive-terminal-bags --reconnect-attempts 3
+```
+
+**Licence of the image.** The image bundles Ultralytics, which is AGPL-3.0, and this project is AGPL-3.0 for that reason (see [Licence](#licence)). Offering the service to users over a network, or handing the image to someone else, carries the AGPL obligation to provide the corresponding source of the version you run, including your modifications. Check the terms with legal counsel before a commercial deployment; this is not legal advice. Replacing the detector with a permissively licensed model is the way out, and it is not done yet.
+
 ## Modules
 
 | Module | Responsibility |

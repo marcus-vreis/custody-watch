@@ -1,0 +1,10 @@
+# Allowlist: the build needs only what `pip install .` reads. Nothing else
+# (.git, .venv, data, outputs, weights, .env, local worktrees) enters the context.
+*
+!pyproject.toml
+!README.md
+!LICENSE
+!src/
+!tests/fixtures/multicamera/two-cameras/
+**/__pycache__
+**/*.pyc
