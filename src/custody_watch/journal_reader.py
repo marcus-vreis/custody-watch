@@ -81,9 +81,7 @@ def _validate_event(payload: dict[str, Any]) -> None:
         raise ValueError("evidence deve ser objeto JSON")
 
 
-def _validate_envelope(record: Any) -> None:
-    if not isinstance(record, dict) or record.keys() != _ENVELOPE_FIELDS:
-        raise ValueError("campos do envelope incompatíveis")
+def _validate_envelope_header(record: dict[str, Any]) -> None:
     if type(record["schema_version"]) is not int or record["schema_version"] != 1:
         raise ValueError("schema_version deve ser o inteiro 1")
     for field in ("session_id", "segment_id"):
@@ -94,12 +92,10 @@ def _validate_envelope(record: Any) -> None:
     kind = record["kind"]
     if not isinstance(kind, str) or kind not in _KINDS:
         raise ValueError("kind de registro desconhecido")
-    payload = record["payload"]
-    if not isinstance(payload, dict):
-        raise ValueError("payload deve ser objeto JSON")
-    if kind == "event":
-        _validate_event(payload)
-    elif (
+
+
+def _validate_lifecycle_reason(kind: str, payload: dict[str, Any]) -> None:
+    if (
         not {"reason"}
         <= payload.keys()
         <= {"reason", "local_monotonic_s", "gap_start_s", "gap_end_s"}
@@ -107,14 +103,34 @@ def _validate_envelope(record: Any) -> None:
         or payload["reason"] not in _REASONS[kind]
     ):
         raise ValueError("reason incompatível com o lifecycle")
-    elif kind != "event":
-        for field in ("local_monotonic_s", "gap_start_s", "gap_end_s"):
-            if field in payload and type(payload[field]) not in (int, float):
-                raise ValueError(f"{field} deve ser numérico finito")
-        if "gap_end_s" in payload and (
-            "gap_start_s" not in payload or payload["gap_end_s"] < payload["gap_start_s"]
-        ):
-            raise ValueError("gap_end_s exige gap_start_s anterior")
+
+
+def _validate_lifecycle_times(payload: dict[str, Any]) -> None:
+    for field in ("local_monotonic_s", "gap_start_s", "gap_end_s"):
+        if field in payload and type(payload[field]) not in (int, float):
+            raise ValueError(f"{field} deve ser numérico finito")
+    if "gap_end_s" in payload and (
+        "gap_start_s" not in payload or payload["gap_end_s"] < payload["gap_start_s"]
+    ):
+        raise ValueError("gap_end_s exige gap_start_s anterior")
+
+
+def _validate_lifecycle(kind: str, payload: dict[str, Any]) -> None:
+    _validate_lifecycle_reason(kind, payload)
+    _validate_lifecycle_times(payload)
+
+
+def _validate_envelope(record: Any) -> None:
+    if not isinstance(record, dict) or record.keys() != _ENVELOPE_FIELDS:
+        raise ValueError("campos do envelope incompatíveis")
+    _validate_envelope_header(record)
+    payload = record["payload"]
+    if not isinstance(payload, dict):
+        raise ValueError("payload deve ser objeto JSON")
+    if record["kind"] == "event":
+        _validate_event(payload)
+    else:
+        _validate_lifecycle(record["kind"], payload)
 
 
 def validate_record(record: dict) -> None:
