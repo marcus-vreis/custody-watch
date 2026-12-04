@@ -470,6 +470,38 @@ class _Session:
         for chave in [c for c in self.together_since if sumiu(c[0]) or sumiu(c[1])]:
             del self.together_since[chave]
 
+    def esquece_estado_encerrado(self) -> None:
+        """Com arquivo terminal, tira da RAM o que nenhuma decisão volta a ler (#192).
+
+        - `missing` e `contact_flagged` de bagagem cuja custódia não pode mais
+          mudar (terminal ou AMBIGUA, `BagRegistry.is_open`): `resolve_removals`
+          e `relational_flags` pulam essas bagagens, e `esquece_contatos_do_dono`
+          só filtra a bagagem cuja posse acabou de mudar.
+        - `history` de quem saiu de quadro há mais que `history_window_s` e que
+          `party.max_gap_s`: ao voltar, `resolve_people` corta a janela inteira,
+          e `esquece_proximidade_interrompida` já o trata como sumido.
+
+        Supõe o relógio da sessão sem recuo, como `expire_idle_aliases`. Sem
+        arquivo nada sai, como no #191: a sessão guarda tudo, como sempre.
+        """
+        if not self.registry.archiving:
+            return
+        aberta = self.registry.is_open
+        for bag_id in [b for b in self.missing if not aberta(b)]:
+            del self.missing[bag_id]
+        self.contact_flagged.difference_update(
+            [c for c in self.contact_flagged if not aberta(c[1])]
+        )
+
+        corte = self.t - self.config.pipeline.history_window_s
+        tolerancia = self.config.party.max_gap_s + TIME_EPSILON_S
+        for pessoa in [
+            p
+            for p, janela in self.history.items()
+            if janela[-1].t < corte and self.t - janela[-1].t > tolerancia
+        ]:
+            del self.history[pessoa]
+
     # --- grupos ---------------------------------------------------------
 
     def merge_parties(self, people: list[Observation]) -> None:
@@ -1287,6 +1319,7 @@ class LiveSession:
         s.resolve_removals(seen, people)
         s.registry.archive_terminal_bags()
         s.registry.expire_idle_aliases(s.t)
+        s.esquece_estado_encerrado()
 
     @property
     def t(self) -> float:

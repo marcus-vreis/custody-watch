@@ -553,6 +553,12 @@ the affected objects and aliases. A missing/unreadable file is an error, never
 an unknown bag. Old IDs/aliases cannot be redirected to a new custody.
 The journal remains the full event history and is not replaced by SQLite.
 
+The same opt-in also drops, from RAM only, person-side state that no decision
+reads again (#192): absence counters and contact deduplication of bags whose
+custody can no longer change (terminal or ambiguous), and the position history
+of people out of view for longer than `history_window_s` and `party.max_gap_s`.
+Nothing of this goes to disk. Without the archive the session keeps everything.
+
 `get`, `get_by_track`, `links` and `all` retain access to archived records.
 Archived bags are **detached historical snapshots**: terminal state, owner,
 anchor and timestamps are frozen at archival, and modifying a returned copy
