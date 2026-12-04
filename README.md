@@ -4,6 +4,10 @@
 
 custody-watch is research software that ranks luggage custody changes in airport surveillance video for a human operator to review — not faces, not "suspicious people".
 
+![Top-down view of the synthetic scenario companion_takes: the owner and a companion arrive together and leave a bag; the companion later carries it away; the panel shows the system with no alert and the nearest-person baseline accusing the companion.](assets/demo/companion_takes.gif)
+
+*Synthetic scenario `companion_takes` at 10x, positions by construction with no detector: the nearest-person baseline accuses the companion who arrived with the owner, while the system raises no alert and marks the bag AMBIGUOUS once it has been out of view for 30 s.*
+
 > **Status:** runs end to end, from an `.mp4` to a ranked review page for a human operator. Local CPU verification on Windows (2026-12-01): `pytest` 1855 passed, 1 skipped; Node tests 91/91. Not verified on GPU or on a physical camera.
 >
 > **On a generated theft, it found the thief.** A 40-second gate-area theft made with Veo: the thief is the only top-severity item in the queue, with the right bag and the right owner group. See [The first footage that is not a dataset](EVALUATION_HISTORY.md#the-first-footage-that-is-not-a-dataset).
@@ -695,6 +699,12 @@ The output JSON goes to `outputs/`, which is gitignored, so no result file is li
 ```
 
 `--fps` (default 3, 10 and 25), `--scenarios` (a subset by name), `--noise`, `--seeds` and `--noise-levels` are optional; the counts above come from the default invocation without `--noise`.
+
+The animation at the top of this README comes from `scripts/render_demo.py`: it feeds one of these scenarios (default `companion_takes`, 10 fps, no noise) frame by frame to the system and to the naive baseline and draws only what each has emitted by that frame. `--scenario` picks another scenario, `--seed` applies the `leve` noise with that seed, and `--mp4` also writes a video through OpenCV:
+
+```powershell
+.venv\Scripts\python.exe scripts/render_demo.py --gif assets/demo/companion_takes.gif
+```
 
 With seeded noise (schema 2) the script reports, per variant, principle, fps and noise level, the mean hit rate over seeds and a 95% Student-t interval over seeds (clipped to [0, 1]; no interval with one seed). One run, `outputs/custody-scenarios-seeds-ic-2026-11-25.json` (not versioned, `outputs/` is gitignored): synthetic mode, 11 scenarios, seeds 0-9, commit `9dd9c70`, 1 run per seed, with `--fps 3 10 25 --noise --seeds 0 1 2 3 4 5 6 7 8 9 --noise-levels leve moderado forte`. Mean hit rate of the system, aggregated over principles (interval over 10 seeds):
 
