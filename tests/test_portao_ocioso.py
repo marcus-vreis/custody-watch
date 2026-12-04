@@ -10,8 +10,6 @@ track. Sem arquivo nada muda.
 """
 
 import sqlite3
-import sys
-from pathlib import Path
 
 import pytest
 
@@ -22,26 +20,17 @@ from custody_watch.scenario_model import identity_plane
 from custody_watch.terminal_bag_archive import TerminalBagArchive
 from custody_watch.tracking import PlausibilityGate, TrackedDetection
 from custody_watch.types import Observation, Point
-
-sys.path.insert(0, str(Path(__file__).parent))
-from test_estado_encerrado import (  # noqa: E402
-    CICLOS,
-    _cenas_encadeadas,
-    _observavel,
-    _plano_sintetico,
-    _roda,
-    _sintetico,
-)
-from test_grupos_ociosos import _pessoas_que_voltam  # noqa: E402
+from tests.sessoes_192 import CENAS, CICLOS, observavel, plano_sintetico, roda, sintetico
 
 
 def test_sem_arquivo_portao_cresce_como_antes():
-    s = _roda(_sintetico(), _plano_sintetico())._s
+    s = roda(sintetico(), plano_sintetico())._s
     assert len(s.gate._last) >= 2 * CICLOS
 
 
 def test_com_arquivo_portao_tem_teto(tmp_path):
-    s = _roda(_sintetico(), _plano_sintetico(), tmp_path)._s
+    archive = TerminalBagArchive(tmp_path / "terminal.sqlite")
+    s = roda(sintetico(), plano_sintetico(), archive)._s
     corte = s.t - s.registry.idle_s
     assert all(o.t >= corte for o in s.gate._last.values())
     # Três tracks por ciclo de 20 s: só os ciclos dentro da janela ficam.
@@ -51,19 +40,18 @@ def test_com_arquivo_portao_tem_teto(tmp_path):
     assert guardados + len(s.gate._last) >= 2 * CICLOS
 
 
-@pytest.mark.parametrize("cena", ["sintetico", "cenarios", "pessoas_que_voltam"])
-def test_com_arquivo_eventos_e_identidades_identicos(tmp_path, cena):
-    quadros, plano = {
-        "sintetico": lambda: (list(_sintetico(100 * 30)), _plano_sintetico()),
-        "cenarios": lambda: (list(_cenas_encadeadas()), identity_plane()),
-        "pessoas_que_voltam": lambda: (list(_pessoas_que_voltam()), identity_plane()),
-    }[cena]()
-    base = _roda(quadros, plano)
-    arquivada = _roda(quadros, plano, tmp_path, alias_idle_s=5.0)
+@pytest.mark.parametrize("cena", CENAS)
+def test_com_arquivo_eventos_e_identidades_identicos(sessoes_192, cena):
+    base, arquivada = sessoes_192.base(cena), sessoes_192.arquivada(cena)
 
-    assert _observavel(arquivada) == _observavel(base)
-    assert arquivada._s.gate.rejected == base._s.gate.rejected
+    # `observavel` inclui as rejeições do portão.
+    assert observavel(arquivada) == observavel(base)
     assert len(arquivada._s.gate._last) < len(base._s.gate._last)
+
+
+def test_pessoas_que_voltam_trazem_a_observacao_do_disco(sessoes_192):
+    arquivada = sessoes_192.arquivada("pessoas_que_voltam")
+    assert arquivada._s.registry._archive.observacoes_restauradas > 0
 
 
 def _salto(sessao, longe_m):
