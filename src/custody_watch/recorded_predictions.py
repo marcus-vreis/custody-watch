@@ -175,41 +175,56 @@ def _detection(value: Any, classes: list[str]) -> TrackedDetection:
     return TrackedDetection(track_id, det["cls"], bbox, appearance, bottom)
 
 
+def _frame_position(row: dict, clock: dict, previous: RecordedFrame | None) -> tuple[int, float]:
+    previous_index = -1 if previous is None else previous.frame_index
+    previous_t = -math.inf if previous is None else previous.t
+    index = _integer(row["frame_index"], "frame_index")
+    if index <= previous_index or index >= clock["frame_count"]:
+        raise ValueError("frame_index: repetido, fora de ordem ou fora da sequência")
+    t = _number(row["t"], "timestamp")
+    if t <= previous_t or not clock["start_s"] <= t <= clock["end_s"]:
+        raise ValueError("timestamp: fora de ordem ou fora do intervalo da mídia")
+    return index, t
+
+
+def _frame_detections(row: dict, classes: list[str]) -> tuple[TrackedDetection, ...]:
+    if row["status"] not in ("observed", "missing"):
+        raise ValueError("status: esperado observed ou missing")
+    if not isinstance(row["detections"], list):
+        raise ValueError("detections: esperada lista")
+    if row["status"] == "missing" and row["detections"]:
+        raise ValueError("missing: frame ausente não pode carregar detecções")
+    detections = tuple(_detection(det, classes) for det in row["detections"])
+    if len({det.track_id for det in detections}) != len(detections):
+        raise ValueError("track_id: duplicado no mesmo quadro")
+    return detections
+
+
+def _frame(
+    line: str, clock: dict, classes: list[str], previous: RecordedFrame | None
+) -> RecordedFrame:
+    row = _object(
+        _json(line),
+        "quadro",
+        {
+            "schema_version",
+            "frame_index",
+            "t",
+            "status",
+            "detections",
+        },
+    )
+    _version(row["schema_version"], "quadro")
+    index, t = _frame_position(row, clock, previous)
+    return RecordedFrame(index, t, row["status"], _frame_detections(row, classes))
+
+
 def _frames(path: Path, clock: dict, classes: list[str]) -> tuple[RecordedFrame, ...]:
-    result = []
-    previous_index, previous_t = -1, -math.inf
+    result: list[RecordedFrame] = []
     with path.open(encoding="utf-8") as handle:
         for line_number, line in enumerate(handle, 1):
             try:
-                row = _object(
-                    _json(line),
-                    "quadro",
-                    {
-                        "schema_version",
-                        "frame_index",
-                        "t",
-                        "status",
-                        "detections",
-                    },
-                )
-                _version(row["schema_version"], "quadro")
-                index = _integer(row["frame_index"], "frame_index")
-                if index <= previous_index or index >= clock["frame_count"]:
-                    raise ValueError("frame_index: repetido, fora de ordem ou fora da sequência")
-                t = _number(row["t"], "timestamp")
-                if t <= previous_t or not clock["start_s"] <= t <= clock["end_s"]:
-                    raise ValueError("timestamp: fora de ordem ou fora do intervalo da mídia")
-                if row["status"] not in ("observed", "missing"):
-                    raise ValueError("status: esperado observed ou missing")
-                if not isinstance(row["detections"], list):
-                    raise ValueError("detections: esperada lista")
-                if row["status"] == "missing" and row["detections"]:
-                    raise ValueError("missing: frame ausente não pode carregar detecções")
-                detections = tuple(_detection(det, classes) for det in row["detections"])
-                if len({det.track_id for det in detections}) != len(detections):
-                    raise ValueError("track_id: duplicado no mesmo quadro")
-                result.append(RecordedFrame(index, t, row["status"], detections))
-                previous_index, previous_t = index, t
+                result.append(_frame(line, clock, classes, result[-1] if result else None))
             except (ValueError, TypeError) as error:
                 raise ValueError(f"predictions linha {line_number}: {error}") from error
     return tuple(result)
@@ -264,6 +279,125 @@ def _calibrated_plane(path: Path) -> GroundPlane:
     return plane
 
 
+def _source(value: Any) -> dict:
+    source = _object(value, "source", {"kind", "origin", "redistribution", "file"})
+    if source["kind"] not in ("video", "synthetic"):
+        raise ValueError("source.kind: esperado video ou synthetic")
+    for field in ("origin", "redistribution"):
+        _text(source[field], f"source.{field}")
+    return source
+
+
+def _expected_provenance(mode: str, source_kind: str) -> str:
+    # Oracle é sempre gabarito; fora dele, a procedência segue a fonte.
+    if mode == "oracle":
+        return "ground_truth"
+    if source_kind == "synthetic":
+        return "synthetic"
+    return "detector"
+
+
+def _classes(classes: Any) -> list[str]:
+    if (
+        not isinstance(classes, list)
+        or not classes
+        or any(
+            not isinstance(cls, str) or cls not in BAG_CLASSES | {PERSON_CLASS} for cls in classes
+        )
+        or len(set(classes)) != len(classes)
+    ):
+        raise ValueError("classes: lista de classes compatíveis, sem duplicatas")
+    return classes
+
+
+def _clock(value: Any) -> dict:
+    clock = _object(value, "clock", {"fps", "start_s", "end_s", "frame_count"})
+    _number(clock["fps"], "clock.fps", positive=True)
+    _number(clock["start_s"], "clock.start_s")
+    _number(clock["end_s"], "clock.end_s", minimum=clock["start_s"], positive=True)
+    if _integer(clock["frame_count"], "clock.frame_count") == 0:
+        raise ValueError("clock.frame_count: precisa ser positivo")
+    return clock
+
+
+def _producer(value: Any) -> None:
+    producer = _object(
+        value,
+        "producer",
+        {
+            "code_revision",
+            "detector",
+            "tracker",
+            "weights_sha256",
+            "environment",
+            "command",
+            "seeds",
+        },
+    )
+    for field in ("code_revision", "detector", "tracker"):
+        _text(producer[field], f"producer.{field}")
+    weights = producer["weights_sha256"]
+    if weights is not None and (
+        not isinstance(weights, str) or not re.fullmatch("[a-f0-9]{64}", weights)
+    ):
+        raise ValueError("producer.weights_sha256: hash inválido")
+    _producer_runtime(producer)
+
+
+def _producer_runtime(producer: dict) -> None:
+    if not isinstance(producer["environment"], dict) or not producer["environment"]:
+        raise ValueError("producer.environment: esperado objeto não vazio")
+    for key, value in producer["environment"].items():
+        _text(value, f"environment.{key}")
+    if not isinstance(producer["command"], list) or not producer["command"]:
+        raise ValueError("producer.command: esperada lista não vazia")
+    for part in producer["command"]:
+        _text(part, "producer.command")
+    if not isinstance(producer["seeds"], dict):
+        raise ValueError("producer.seeds: esperado objeto")
+    for name, seed in producer["seeds"].items():
+        _integer(seed, f"seed.{name}")
+
+
+def _evaluation(value: Any) -> None:
+    evaluation = _object(
+        value,
+        "evaluation",
+        {
+            "kinds",
+            "lag_window_s",
+            "slack_before_s",
+            "target_rfa",
+        },
+    )
+    kinds = evaluation["kinds"]
+    if (
+        not isinstance(kinds, list)
+        or not kinds
+        or any(
+            not isinstance(kind, str) or kind not in {item.value for item in EVALUATED_KINDS}
+            for kind in kinds
+        )
+        or len(set(kinds)) != len(kinds)
+    ):
+        raise ValueError("evaluation.kinds: tipos de custódia válidos, sem duplicatas")
+    for name in ("lag_window_s", "slack_before_s", "target_rfa"):
+        _number(evaluation[name], f"evaluation.{name}")
+
+
+def _geometry(base: Path, geometry: Any) -> GroundPlane:
+    if not isinstance(geometry, dict):
+        raise ValueError("geometry: esperado objeto")
+    if geometry.get("kind") == "uniform_scale":
+        _object(geometry, "geometry", {"kind", "metres_per_pixel", "limitation"})
+        _text(geometry["limitation"], "geometry.limitation")
+        return GroundPlane.uniform(_number(geometry["metres_per_pixel"], "escala", positive=True))
+    if geometry.get("kind") == "calibration":
+        _object(geometry, "geometry", {"kind", "file"})
+        return _calibrated_plane(_reference(base, geometry["file"], "calibration"))
+    raise ValueError("geometry.kind: esperado uniform_scale ou calibration")
+
+
 def load_recording(path: Path | str) -> RecordedSequence:
     path = Path(path).resolve()
     data = _object(
@@ -288,107 +422,18 @@ def load_recording(path: Path | str) -> RecordedSequence:
     _text(data["sequence_id"], "sequence_id")
     if data["mode"] not in ("predictions", "oracle"):
         raise ValueError("mode: esperado predictions ou oracle")
-    source = _object(data["source"], "source", {"kind", "origin", "redistribution", "file"})
-    if source["kind"] not in ("video", "synthetic"):
-        raise ValueError("source.kind: esperado video ou synthetic")
-    for field in ("origin", "redistribution"):
-        _text(source[field], f"source.{field}")
+    source = _source(data["source"])
     source_path = _reference(path.parent, source["file"], "source.file", offline=True)
     cache = _reference(path.parent, data["predictions"], "predictions", extra={"provenance"})
     annotation_path = _reference(path.parent, data["annotations"], "annotations")
     config_path = _reference(path.parent, data["config"], "config")
-    provenance = data["predictions"]["provenance"]
-    expected = (
-        "ground_truth"
-        if data["mode"] == "oracle"
-        else ("synthetic" if source["kind"] == "synthetic" else "detector")
-    )
-    if provenance != expected:
+    if data["predictions"]["provenance"] != _expected_provenance(data["mode"], source["kind"]):
         raise ValueError("predictions.provenance incompatível: ground_truth exige mode oracle")
-    classes = data["classes"]
-    if (
-        not isinstance(classes, list)
-        or not classes
-        or any(
-            not isinstance(cls, str) or cls not in BAG_CLASSES | {PERSON_CLASS} for cls in classes
-        )
-        or len(set(classes)) != len(classes)
-    ):
-        raise ValueError("classes: lista de classes compatíveis, sem duplicatas")
-    clock = _object(data["clock"], "clock", {"fps", "start_s", "end_s", "frame_count"})
-    _number(clock["fps"], "clock.fps", positive=True)
-    _number(clock["start_s"], "clock.start_s")
-    _number(clock["end_s"], "clock.end_s", minimum=clock["start_s"], positive=True)
-    if _integer(clock["frame_count"], "clock.frame_count") == 0:
-        raise ValueError("clock.frame_count: precisa ser positivo")
-    producer = _object(
-        data["producer"],
-        "producer",
-        {
-            "code_revision",
-            "detector",
-            "tracker",
-            "weights_sha256",
-            "environment",
-            "command",
-            "seeds",
-        },
-    )
-    for field in ("code_revision", "detector", "tracker"):
-        _text(producer[field], f"producer.{field}")
-    weights = producer["weights_sha256"]
-    if weights is not None and (
-        not isinstance(weights, str) or not re.fullmatch("[a-f0-9]{64}", weights)
-    ):
-        raise ValueError("producer.weights_sha256: hash inválido")
-    if not isinstance(producer["environment"], dict) or not producer["environment"]:
-        raise ValueError("producer.environment: esperado objeto não vazio")
-    for key, value in producer["environment"].items():
-        _text(value, f"environment.{key}")
-    if not isinstance(producer["command"], list) or not producer["command"]:
-        raise ValueError("producer.command: esperada lista não vazia")
-    for part in producer["command"]:
-        _text(part, "producer.command")
-    if not isinstance(producer["seeds"], dict):
-        raise ValueError("producer.seeds: esperado objeto")
-    for name, seed in producer["seeds"].items():
-        _integer(seed, f"seed.{name}")
-    evaluation = _object(
-        data["evaluation"],
-        "evaluation",
-        {
-            "kinds",
-            "lag_window_s",
-            "slack_before_s",
-            "target_rfa",
-        },
-    )
-    kinds = evaluation["kinds"]
-    if (
-        not isinstance(kinds, list)
-        or not kinds
-        or any(
-            not isinstance(kind, str) or kind not in {item.value for item in EVALUATED_KINDS}
-            for kind in kinds
-        )
-        or len(set(kinds)) != len(kinds)
-    ):
-        raise ValueError("evaluation.kinds: tipos de custódia válidos, sem duplicatas")
-    for name in ("lag_window_s", "slack_before_s", "target_rfa"):
-        _number(evaluation[name], f"evaluation.{name}")
-    geometry = data["geometry"]
-    if not isinstance(geometry, dict):
-        raise ValueError("geometry: esperado objeto")
-    if geometry.get("kind") == "uniform_scale":
-        _object(geometry, "geometry", {"kind", "metres_per_pixel", "limitation"})
-        _text(geometry["limitation"], "geometry.limitation")
-        plane = GroundPlane.uniform(_number(geometry["metres_per_pixel"], "escala", positive=True))
-    elif geometry.get("kind") == "calibration":
-        _object(geometry, "geometry", {"kind", "file"})
-        calibration_path = _reference(path.parent, geometry["file"], "calibration")
-        plane = _calibrated_plane(calibration_path)
-    else:
-        raise ValueError("geometry.kind: esperado uniform_scale ou calibration")
+    classes = _classes(data["classes"])
+    clock = _clock(data["clock"])
+    _producer(data["producer"])
+    _evaluation(data["evaluation"])
+    plane = _geometry(path.parent, data["geometry"])
     # Os leitores legados são chamados só após rejeitar NaN e chaves duplicadas.
     _json(config_path.read_text(encoding="utf-8"))
     config = load_config(config_path)
