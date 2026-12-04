@@ -304,7 +304,12 @@ requires all of the following:
 
 A file identity is `{ "path": "relative/file.json", "size_bytes": 123,
 "sha256": "64 lowercase hexadecimal digits" }`. Paths are relative to the
-manifest. The source video's `path` may be null for offline replay; its size and
+manifest and must stay inside the manifest's directory, on every platform:
+absolute paths (including a leading `/` or `\`, a drive such as `C:` and UNC
+paths) and paths that resolve outside that directory (`..`, or a symlink out of
+it) are rejected. Earlier code accepted `..`, and on Windows a leading `/`;
+this tightens the `schema_version` 1 contract on purpose (#177). The source
+video's `path` may be null for offline replay; its size and
 hash remain required metadata, and the report then says that the source file
 was **not verified**. Every other referenced file is required and verified
 before the logic runs. Hashes identify bytes, not the accuracy of annotations

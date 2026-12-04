@@ -97,6 +97,31 @@ def file_digest(path: Path) -> str:
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
+def _contained(base: Path, relative: str, label: str) -> Path:
+    """Resolve ``relative`` dentro de ``base``; igual em Windows e Linux (#177)."""
+    windows = PureWindowsPath(relative)
+    if (
+        Path(relative).is_absolute()
+        or windows.drive
+        or windows.root
+        or relative.startswith(("/", "\\"))
+    ):
+        raise ValueError(f"{label}: use path relativo ao manifesto")
+    depth = 0
+    for part in windows.parts:
+        if part == "..":
+            depth -= 1
+        elif part != ".":
+            depth += 1
+        if depth < 0:
+            raise ValueError(f"{label}: path fora do diretório do manifesto")
+    root = base.resolve()
+    path = (root / relative).resolve()
+    if not path.is_relative_to(root):
+        raise ValueError(f"{label}: path fora do diretório do manifesto")
+    return path
+
+
 def _reference(base: Path, value: Any, label: str, offline=False, extra=()) -> Path | None:
     ref = _object(value, label, {"path", "sha256", "size_bytes"} | set(extra))
     if not isinstance(ref["sha256"], str) or not re.fullmatch("[a-f0-9]{64}", ref["sha256"]):
@@ -105,9 +130,7 @@ def _reference(base: Path, value: Any, label: str, offline=False, extra=()) -> P
     if offline and ref["path"] is None:
         return None
     relative = _text(ref["path"], f"{label}.path")
-    if Path(relative).is_absolute() or PureWindowsPath(relative).drive or relative.startswith("\\"):
-        raise ValueError(f"{label}: use path relativo ao manifesto")
-    path = (base / relative).resolve()
+    path = _contained(base, relative, label)
     if not path.is_file():
         raise ValueError(f"{label}: arquivo não encontrado")
     if path.stat().st_size != size:
