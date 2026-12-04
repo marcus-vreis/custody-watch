@@ -221,7 +221,7 @@ def test_sem_amostra_final_quando_frames_e_multiplo(soak, monkeypatch, capsys, t
     assert len((out / "snapshots.jsonl").read_text().splitlines()) == 2
 
 
-def test_journal_conta_registros_e_termina_como_interrompido_por_leitura(
+def test_journal_conta_registros_e_termina_com_fim_normal_do_ensaio(
     soak, monkeypatch, capsys, tmp_path
 ):
     out = tmp_path / "run"
@@ -229,11 +229,11 @@ def test_journal_conta_registros_e_termina_como_interrompido_por_leitura(
 
     rows = _journal_rows(out)
     assert len(rows) == _summary(out)["journal_records"]
-    # ACHADO: o fim normal da corrida grava segment_interrupted/read_failed (a chamada
-    # finish_segment(interrupted=True, reason="read_failed") roda sempre). Travado como
-    # está; ver a issue #181.
-    assert rows[-1]["kind"] == "segment_interrupted"
-    assert rows[-1]["payload"]["reason"] == "read_failed"
+    # Contrato mudou de propósito (#181): o fim normal grava segment_end/end_of_file,
+    # o mesmo que `serve` grava quando a fonte acaba; antes era segment_interrupted/read_failed.
+    assert rows[-1]["kind"] == "segment_end"
+    assert rows[-1]["payload"]["reason"] == "end_of_file"
+    assert [row["kind"] for row in rows].count("segment_interrupted") == 0
 
 
 # --- o que conta como orçamento excedido -------------------------------------------

@@ -331,7 +331,7 @@ def _collect(args, collector, writer):
                 collector.curve = csv.DictWriter(curve_file, fieldnames=_CURVE_FIELDS)
                 collector.curve.writeheader()
                 collector.loop()
-        writer.finish_segment(interrupted=True, reason="read_failed")
+        writer.finish_segment(reason="end_of_file")
         return False
     except KeyboardInterrupt:
         return True
