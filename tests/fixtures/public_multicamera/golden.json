@@ -1,0 +1,1030 @@
+{
+ "wildtrack": {
+  "files": [
+   "C1/annotations.json",
+   "C1/calibration.json",
+   "C1/config.json",
+   "C1/manifest.json",
+   "C1/predictions.jsonl",
+   "C1/sample.avi",
+   "C2/annotations.json",
+   "C2/calibration.json",
+   "C2/config.json",
+   "C2/manifest.json",
+   "C2/predictions.jsonl",
+   "C2/sample.avi",
+   "projection-errors.json",
+   "registry.json",
+   "validation.json"
+  ],
+  "C1": {
+   "manifest": {
+    "schema_version": 1,
+    "sequence_id": "wildtrack-C1",
+    "mode": "oracle",
+    "source": {
+     "kind": "video",
+     "origin": "wildtrack; câmera C1; quadros originais [0, 5]; derivado MJPG",
+     "redistribution": "Não redistribuído; condições de reutilização a confirmar na fonte WILDTRACK",
+     "file": {
+      "path": "sample.avi",
+      "size_bytes": "<volatil>",
+      "sha256": "<volatil>"
+     }
+    },
+    "predictions": {
+     "path": "predictions.jsonl",
+     "size_bytes": "<volatil>",
+     "sha256": "<volatil>",
+     "provenance": "ground_truth"
+    },
+    "config": {
+     "path": "config.json",
+     "size_bytes": "<volatil>",
+     "sha256": "<volatil>"
+    },
+    "annotations": {
+     "path": "annotations.json",
+     "size_bytes": "<volatil>",
+     "sha256": "<volatil>"
+    },
+    "geometry": {
+     "kind": "calibration",
+     "file": {
+      "path": "calibration.json",
+      "size_bytes": "<volatil>",
+      "sha256": "<volatil>"
+     }
+    },
+    "clock": {
+     "fps": 2.0,
+     "start_s": 0.0,
+     "end_s": 0.5,
+     "frame_count": 2
+    },
+    "classes": [
+     "person"
+    ],
+    "producer": {
+     "code_revision": "rev",
+     "detector": "oracle: anotações publicadas; sem detector",
+     "tracker": "IDs anotados; sem associação calculada",
+     "weights_sha256": null,
+     "environment": {
+      "importer_sha256": "<volatil>",
+      "python": "<volatil>",
+      "opencv": "<volatil>",
+      "numpy": "<volatil>"
+     },
+     "command": [
+      "import_multicamera_sample",
+      "wildtrack",
+      "--frames",
+      "0,5"
+     ],
+     "seeds": {}
+    },
+    "evaluation": {
+     "kinds": [
+      "bag_unattended"
+     ],
+     "lag_window_s": 0,
+     "slack_before_s": 0,
+     "target_rfa": 0
+    }
+   },
+   "calibration": {
+    "camera": "C1",
+    "note": "Correspondências algébricas derivadas da calibração publicada. Resíduo verifica conversão numérica; não mede precisão física.",
+    "correspondences": [
+     {
+      "pixel": [
+       480.0,
+       594.0
+      ],
+      "world": [
+       48.0,
+       59.4
+      ]
+     },
+     {
+      "pixel": [
+       1440.0,
+       594.0
+      ],
+      "world": [
+       144.0,
+       59.4
+      ]
+     },
+     {
+      "pixel": [
+       480.0,
+       1026.0
+      ],
+      "world": [
+       48.0,
+       102.60000000000001
+      ]
+     },
+     {
+      "pixel": [
+       1440.0,
+       1026.0
+      ],
+      "world": [
+       144.0,
+       102.60000000000001
+      ]
+     }
+    ]
+   },
+   "annotations": {
+    "session": "wildtrack-C1",
+    "events": []
+   },
+   "config": {},
+   "predictions": "{\"schema_version\": 1, \"frame_index\": 0, \"t\": 0.0, \"status\": \"observed\", \"detections\": [{\"track_id\": 7, \"cls\": \"person\", \"bbox\": [100.0, 200.0, 160.0, 400.0], \"touches_bottom\": false}, {\"track_id\": 8, \"cls\": \"person\", \"bbox\": [0.0, 300.0, 40.0, 1079.0], \"touches_bottom\": true}, {\"track_id\": 10, \"cls\": \"person\", \"bbox\": [0.0, 100.0, 50.0, 200.0], \"touches_bottom\": false}, {\"track_id\": 11, \"cls\": \"person\", \"bbox\": [100.0, 0.0, 150.0, 50.0], \"touches_bottom\": false}, {\"track_id\": 12, \"cls\": \"person\", \"bbox\": [1800.0, 100.0, 1919.0, 200.0], \"touches_bottom\": false}, {\"track_id\": 13, \"cls\": \"person\", \"bbox\": [200.0, 500.0, 300.0, 1079.0], \"touches_bottom\": true}, {\"track_id\": 14, \"cls\": \"person\", \"bbox\": [1.0, 1.0, 1918.0, 1078.0], \"touches_bottom\": false}]}\n{\"schema_version\": 1, \"frame_index\": 1, \"t\": 0.5, \"status\": \"observed\", \"detections\": [{\"track_id\": 7, \"cls\": \"person\", \"bbox\": [100.0, 200.0, 160.0, 400.0], \"touches_bottom\": false}, {\"track_id\": 8, \"cls\": \"person\", \"bbox\": [0.0, 300.0, 40.0, 1079.0], \"touches_bottom\": true}, {\"track_id\": 10, \"cls\": \"person\", \"bbox\": [0.0, 100.0, 50.0, 200.0], \"touches_bottom\": false}, {\"track_id\": 11, \"cls\": \"person\", \"bbox\": [100.0, 0.0, 150.0, 50.0], \"touches_bottom\": false}, {\"track_id\": 12, \"cls\": \"person\", \"bbox\": [1800.0, 100.0, 1919.0, 200.0], \"touches_bottom\": false}, {\"track_id\": 13, \"cls\": \"person\", \"bbox\": [200.0, 500.0, 300.0, 1079.0], \"touches_bottom\": true}, {\"track_id\": 14, \"cls\": \"person\", \"bbox\": [1.0, 1.0, 1918.0, 1078.0], \"touches_bottom\": false}]}\n"
+  },
+  "C2": {
+   "manifest": {
+    "schema_version": 1,
+    "sequence_id": "wildtrack-C2",
+    "mode": "oracle",
+    "source": {
+     "kind": "video",
+     "origin": "wildtrack; câmera C2; quadros originais [0, 5]; derivado MJPG",
+     "redistribution": "Não redistribuído; condições de reutilização a confirmar na fonte WILDTRACK",
+     "file": {
+      "path": "sample.avi",
+      "size_bytes": "<volatil>",
+      "sha256": "<volatil>"
+     }
+    },
+    "predictions": {
+     "path": "predictions.jsonl",
+     "size_bytes": "<volatil>",
+     "sha256": "<volatil>",
+     "provenance": "ground_truth"
+    },
+    "config": {
+     "path": "config.json",
+     "size_bytes": "<volatil>",
+     "sha256": "<volatil>"
+    },
+    "annotations": {
+     "path": "annotations.json",
+     "size_bytes": "<volatil>",
+     "sha256": "<volatil>"
+    },
+    "geometry": {
+     "kind": "calibration",
+     "file": {
+      "path": "calibration.json",
+      "size_bytes": "<volatil>",
+      "sha256": "<volatil>"
+     }
+    },
+    "clock": {
+     "fps": 2.0,
+     "start_s": 0.0,
+     "end_s": 0.5,
+     "frame_count": 2
+    },
+    "classes": [
+     "person"
+    ],
+    "producer": {
+     "code_revision": "rev",
+     "detector": "oracle: anotações publicadas; sem detector",
+     "tracker": "IDs anotados; sem associação calculada",
+     "weights_sha256": null,
+     "environment": {
+      "importer_sha256": "<volatil>",
+      "python": "<volatil>",
+      "opencv": "<volatil>",
+      "numpy": "<volatil>"
+     },
+     "command": [
+      "import_multicamera_sample",
+      "wildtrack",
+      "--frames",
+      "0,5"
+     ],
+     "seeds": {}
+    },
+    "evaluation": {
+     "kinds": [
+      "bag_unattended"
+     ],
+     "lag_window_s": 0,
+     "slack_before_s": 0,
+     "target_rfa": 0
+    }
+   },
+   "calibration": {
+    "camera": "C2",
+    "note": "Correspondências algébricas derivadas da calibração publicada. Resíduo verifica conversão numérica; não mede precisão física.",
+    "correspondences": [
+     {
+      "pixel": [
+       480.0,
+       594.0
+      ],
+      "world": [
+       48.0,
+       59.4
+      ]
+     },
+     {
+      "pixel": [
+       1440.0,
+       594.0
+      ],
+      "world": [
+       144.0,
+       59.4
+      ]
+     },
+     {
+      "pixel": [
+       480.0,
+       1026.0
+      ],
+      "world": [
+       48.0,
+       102.60000000000001
+      ]
+     },
+     {
+      "pixel": [
+       1440.0,
+       1026.0
+      ],
+      "world": [
+       144.0,
+       102.60000000000001
+      ]
+     }
+    ]
+   },
+   "annotations": {
+    "session": "wildtrack-C2",
+    "events": []
+   },
+   "config": {},
+   "predictions": "{\"schema_version\": 1, \"frame_index\": 0, \"t\": 0.0, \"status\": \"observed\", \"detections\": [{\"track_id\": 7, \"cls\": \"person\", \"bbox\": [1.0, 0.0, 3.0, 2.0], \"touches_bottom\": false}]}\n{\"schema_version\": 1, \"frame_index\": 1, \"t\": 0.5, \"status\": \"observed\", \"detections\": [{\"track_id\": 7, \"cls\": \"person\", \"bbox\": [1.0, 0.0, 3.0, 2.0], \"touches_bottom\": false}]}\n"
+  },
+  "registry": {
+   "schema_version": 1,
+   "site_id": "wildtrack-public-sample",
+   "floors": [
+    {
+     "floor_id": "ground",
+     "coordinate_frame": {
+      "frame_id": "wildtrack-ground-m",
+      "unit": "m",
+      "origin": "Origem da calibração publicada",
+      "x_axis": "X do dataset",
+      "y_axis": "Y do dataset"
+     }
+    }
+   ],
+   "cameras": [
+    {
+     "camera_id": "C1",
+     "floor_id": "ground",
+     "segment_id": "sample-1",
+     "position_m": [
+      0.0,
+      0.0
+     ],
+     "coverage_m": null,
+     "projection_frame_id": "wildtrack-ground-m",
+     "recording": {
+      "path": "C1/manifest.json",
+      "size_bytes": "<volatil>",
+      "sha256": "<volatil>"
+     },
+     "clock": {
+      "offset_s": 0.0,
+      "uncertainty_s": null,
+      "method": "Sincronização declarada pelo dataset; limite de erro não fornecido."
+     }
+    },
+    {
+     "camera_id": "C2",
+     "floor_id": "ground",
+     "segment_id": "sample-1",
+     "position_m": [
+      0.0,
+      0.0
+     ],
+     "coverage_m": null,
+     "projection_frame_id": "wildtrack-ground-m",
+     "recording": {
+      "path": "C2/manifest.json",
+      "size_bytes": "<volatil>",
+      "sha256": "<volatil>"
+     },
+     "clock": {
+      "offset_s": 0.0,
+      "uncertainty_s": null,
+      "method": "Sincronização declarada pelo dataset; limite de erro não fornecido."
+     }
+    }
+   ]
+  },
+  "projection_errors": [
+   {
+    "camera_id": "C1",
+    "source_frame": 0,
+    "annotation_id": 7,
+    "error_m": 41.80765755874161,
+    "bbox_at_boundary": false
+   },
+   {
+    "camera_id": "C1",
+    "source_frame": 0,
+    "annotation_id": 8,
+    "error_m": 109.39999809971562,
+    "bbox_at_boundary": true
+   },
+   {
+    "camera_id": "C1",
+    "source_frame": 0,
+    "annotation_id": 10,
+    "error_m": 28.819485557149214,
+    "bbox_at_boundary": true
+   },
+   {
+    "camera_id": "C1",
+    "source_frame": 0,
+    "annotation_id": 11,
+    "error_m": 15.88633917472802,
+    "bbox_at_boundary": true
+   },
+   {
+    "camera_id": "C1",
+    "source_frame": 0,
+    "annotation_id": 12,
+    "error_m": 183.70572322970187,
+    "bbox_at_boundary": true
+   },
+   {
+    "camera_id": "C1",
+    "source_frame": 0,
+    "annotation_id": 13,
+    "error_m": 118.36376211471439,
+    "bbox_at_boundary": true
+   },
+   {
+    "camera_id": "C1",
+    "source_frame": 0,
+    "annotation_id": 14,
+    "error_m": 148.06655449178604,
+    "bbox_at_boundary": false
+   },
+   {
+    "camera_id": "C1",
+    "source_frame": 5,
+    "annotation_id": 7,
+    "error_m": 41.769556563949834,
+    "bbox_at_boundary": false
+   },
+   {
+    "camera_id": "C1",
+    "source_frame": 5,
+    "annotation_id": 8,
+    "error_m": 109.39999809971562,
+    "bbox_at_boundary": true
+   },
+   {
+    "camera_id": "C1",
+    "source_frame": 5,
+    "annotation_id": 10,
+    "error_m": 28.819485557149214,
+    "bbox_at_boundary": true
+   },
+   {
+    "camera_id": "C1",
+    "source_frame": 5,
+    "annotation_id": 11,
+    "error_m": 15.88633917472802,
+    "bbox_at_boundary": true
+   },
+   {
+    "camera_id": "C1",
+    "source_frame": 5,
+    "annotation_id": 12,
+    "error_m": 183.70572322970187,
+    "bbox_at_boundary": true
+   },
+   {
+    "camera_id": "C1",
+    "source_frame": 5,
+    "annotation_id": 13,
+    "error_m": 118.36376211471439,
+    "bbox_at_boundary": true
+   },
+   {
+    "camera_id": "C1",
+    "source_frame": 5,
+    "annotation_id": 14,
+    "error_m": 148.06655449178604,
+    "bbox_at_boundary": false
+   },
+   {
+    "camera_id": "C2",
+    "source_frame": 0,
+    "annotation_id": 7,
+    "error_m": 5.707917336644774e-06,
+    "bbox_at_boundary": true
+   },
+   {
+    "camera_id": "C2",
+    "source_frame": 5,
+    "annotation_id": 7,
+    "error_m": 0.12500000013034585,
+    "bbox_at_boundary": true
+   }
+  ],
+  "validation": {
+   "dataset": "wildtrack",
+   "source_revision": null,
+   "importer_sha256": "<volatil>",
+   "code_revision": "rev",
+   "runs": 1,
+   "selection": "Quadros e câmeras explícitos; recorte de conveniência, não aleatório.",
+   "mode": "oracle",
+   "integration_status": "passed",
+   "frames_per_camera": 2,
+   "source_frame_ids": [
+    0,
+    5
+   ],
+   "source_fps": 10,
+   "sample_fps": 2.0,
+   "cameras": [
+    {
+     "camera_id": "C1",
+     "observations": 14,
+     "bbox_foot_to_world_annotation": {
+      "count": 14,
+      "median_m": 109.39999809971562,
+      "p95_m": 183.70572322970187,
+      "max_m": 183.70572322970187
+     },
+     "bbox_foot_to_world_annotation_unclipped": {
+      "count": 4,
+      "median_m": 94.93710602526383,
+      "p95_m": 148.06655449178604,
+      "max_m": 148.06655449178604
+     }
+    },
+    {
+     "camera_id": "C2",
+     "observations": 2,
+     "bbox_foot_to_world_annotation": {
+      "count": 2,
+      "median_m": 0.06250285402384125,
+      "p95_m": 0.11875028551969538,
+      "max_m": 0.12500000013034585
+     },
+     "bbox_foot_to_world_annotation_unclipped": {
+      "count": 0,
+      "median_m": null,
+      "p95_m": null,
+      "max_m": null
+     }
+    }
+   ],
+   "detector_validated": false,
+   "identity_association_validated": false,
+   "custody_validated": false,
+   "physical_calibration_accuracy_validated": false,
+   "limitations": [
+    "Somente pessoas anotadas; nenhuma anotação de posse/bagagem importada.",
+    "Desvio entre base da bbox e posição anotada mistura convenções/oclusão e calibração; não é erro puro da calibração.",
+    "Correspondências da calibração foram geradas algebricamente, não medidas no ambiente.",
+    "Recorte pequeno em oracle; não mede detecção, tracking aprendido ou redução de furtos."
+   ],
+   "inputs": [
+    {
+     "path": "annotations_positions/00000000.json",
+     "size_bytes": "<volatil>",
+     "sha256": "<volatil>"
+    },
+    {
+     "path": "annotations_positions/00000005.json",
+     "size_bytes": "<volatil>",
+     "sha256": "<volatil>"
+    },
+    {
+     "path": "calibrations/extrinsic/extr_CVLab1.xml",
+     "size_bytes": "<volatil>",
+     "sha256": "<volatil>"
+    },
+    {
+     "path": "calibrations/extrinsic/extr_CVLab2.xml",
+     "size_bytes": "<volatil>",
+     "sha256": "<volatil>"
+    },
+    {
+     "path": "calibrations/intrinsic_zero/intr_CVLab1.xml",
+     "size_bytes": "<volatil>",
+     "sha256": "<volatil>"
+    },
+    {
+     "path": "calibrations/intrinsic_zero/intr_CVLab2.xml",
+     "size_bytes": "<volatil>",
+     "sha256": "<volatil>"
+    },
+    {
+     "path": "Image_subsets/C1/00000000.png",
+     "size_bytes": "<volatil>",
+     "sha256": "<volatil>"
+    },
+    {
+     "path": "Image_subsets/C1/00000005.png",
+     "size_bytes": "<volatil>",
+     "sha256": "<volatil>"
+    },
+    {
+     "path": "Image_subsets/C2/00000000.png",
+     "size_bytes": "<volatil>",
+     "sha256": "<volatil>"
+    },
+    {
+     "path": "Image_subsets/C2/00000005.png",
+     "size_bytes": "<volatil>",
+     "sha256": "<volatil>"
+    }
+   ]
+  }
+ },
+ "nvidia": {
+  "files": [
+   "Camera_0000/annotations.json",
+   "Camera_0000/calibration.json",
+   "Camera_0000/config.json",
+   "Camera_0000/manifest.json",
+   "Camera_0000/predictions.jsonl",
+   "Camera_0000/sample.avi",
+   "Camera_0001/annotations.json",
+   "Camera_0001/calibration.json",
+   "Camera_0001/config.json",
+   "Camera_0001/manifest.json",
+   "Camera_0001/predictions.jsonl",
+   "Camera_0001/sample.avi",
+   "projection-errors.json",
+   "registry.json",
+   "validation.json"
+  ],
+  "Camera_0000": {
+   "manifest": {
+    "schema_version": 1,
+    "sequence_id": "nvidia-Camera_0000",
+    "mode": "oracle",
+    "source": {
+     "kind": "video",
+     "origin": "nvidia; câmera Camera_0000; quadros originais [0, 3]; derivado MJPG",
+     "redistribution": "CC BY 4.0",
+     "file": {
+      "path": "sample.avi",
+      "size_bytes": "<volatil>",
+      "sha256": "<volatil>"
+     }
+    },
+    "predictions": {
+     "path": "predictions.jsonl",
+     "size_bytes": "<volatil>",
+     "sha256": "<volatil>",
+     "provenance": "ground_truth"
+    },
+    "config": {
+     "path": "config.json",
+     "size_bytes": "<volatil>",
+     "sha256": "<volatil>"
+    },
+    "annotations": {
+     "path": "annotations.json",
+     "size_bytes": "<volatil>",
+     "sha256": "<volatil>"
+    },
+    "geometry": {
+     "kind": "calibration",
+     "file": {
+      "path": "calibration.json",
+      "size_bytes": "<volatil>",
+      "sha256": "<volatil>"
+     }
+    },
+    "clock": {
+     "fps": 10.0,
+     "start_s": 0.0,
+     "end_s": 0.1,
+     "frame_count": 2
+    },
+    "classes": [
+     "person"
+    ],
+    "producer": {
+     "code_revision": "rev",
+     "detector": "oracle: anotações publicadas; sem detector",
+     "tracker": "IDs anotados; sem associação calculada",
+     "weights_sha256": null,
+     "environment": {
+      "importer_sha256": "<volatil>",
+      "python": "<volatil>",
+      "opencv": "<volatil>",
+      "numpy": "<volatil>"
+     },
+     "command": [
+      "import_multicamera_sample",
+      "nvidia",
+      "--frames",
+      "0,3"
+     ],
+     "seeds": {}
+    },
+    "evaluation": {
+     "kinds": [
+      "bag_unattended"
+     ],
+     "lag_window_s": 0,
+     "slack_before_s": 0,
+     "target_rfa": 0
+    }
+   },
+   "calibration": {
+    "camera": "Camera_0000",
+    "note": "Correspondências algébricas derivadas da calibração publicada. Resíduo verifica conversão numérica; não mede precisão física.",
+    "correspondences": [
+     {
+      "pixel": [
+       480.0,
+       594.0
+      ],
+      "world": [
+       480.0,
+       594.0
+      ]
+     },
+     {
+      "pixel": [
+       1440.0,
+       594.0
+      ],
+      "world": [
+       1440.0,
+       594.0
+      ]
+     },
+     {
+      "pixel": [
+       480.0,
+       1026.0
+      ],
+      "world": [
+       480.0,
+       1026.0
+      ]
+     },
+     {
+      "pixel": [
+       1440.0,
+       1026.0
+      ],
+      "world": [
+       1440.0,
+       1026.0
+      ]
+     }
+    ]
+   },
+   "annotations": {
+    "session": "nvidia-Camera_0000",
+    "events": []
+   },
+   "config": {},
+   "predictions": "{\"schema_version\": 1, \"frame_index\": 0, \"t\": 0.0, \"status\": \"observed\", \"detections\": [{\"track_id\": 1, \"cls\": \"person\", \"bbox\": [100.0, 200.0, 160.0, 400.0], \"touches_bottom\": false}, {\"track_id\": 2, \"cls\": \"person\", \"bbox\": [0.0, 300.0, 40.0, 1079.0], \"touches_bottom\": true}]}\n{\"schema_version\": 1, \"frame_index\": 1, \"t\": 0.1, \"status\": \"observed\", \"detections\": [{\"track_id\": 1, \"cls\": \"person\", \"bbox\": [100.0, 200.0, 160.0, 400.0], \"touches_bottom\": false}, {\"track_id\": 2, \"cls\": \"person\", \"bbox\": [0.0, 300.0, 40.0, 1079.0], \"touches_bottom\": true}]}\n"
+  },
+  "Camera_0001": {
+   "manifest": {
+    "schema_version": 1,
+    "sequence_id": "nvidia-Camera_0001",
+    "mode": "oracle",
+    "source": {
+     "kind": "video",
+     "origin": "nvidia; câmera Camera_0001; quadros originais [0, 3]; derivado MJPG",
+     "redistribution": "CC BY 4.0",
+     "file": {
+      "path": "sample.avi",
+      "size_bytes": "<volatil>",
+      "sha256": "<volatil>"
+     }
+    },
+    "predictions": {
+     "path": "predictions.jsonl",
+     "size_bytes": "<volatil>",
+     "sha256": "<volatil>",
+     "provenance": "ground_truth"
+    },
+    "config": {
+     "path": "config.json",
+     "size_bytes": "<volatil>",
+     "sha256": "<volatil>"
+    },
+    "annotations": {
+     "path": "annotations.json",
+     "size_bytes": "<volatil>",
+     "sha256": "<volatil>"
+    },
+    "geometry": {
+     "kind": "calibration",
+     "file": {
+      "path": "calibration.json",
+      "size_bytes": "<volatil>",
+      "sha256": "<volatil>"
+     }
+    },
+    "clock": {
+     "fps": 10.0,
+     "start_s": 0.0,
+     "end_s": 0.1,
+     "frame_count": 2
+    },
+    "classes": [
+     "person"
+    ],
+    "producer": {
+     "code_revision": "rev",
+     "detector": "oracle: anotações publicadas; sem detector",
+     "tracker": "IDs anotados; sem associação calculada",
+     "weights_sha256": null,
+     "environment": {
+      "importer_sha256": "<volatil>",
+      "python": "<volatil>",
+      "opencv": "<volatil>",
+      "numpy": "<volatil>"
+     },
+     "command": [
+      "import_multicamera_sample",
+      "nvidia",
+      "--frames",
+      "0,3"
+     ],
+     "seeds": {}
+    },
+    "evaluation": {
+     "kinds": [
+      "bag_unattended"
+     ],
+     "lag_window_s": 0,
+     "slack_before_s": 0,
+     "target_rfa": 0
+    }
+   },
+   "calibration": {
+    "camera": "Camera_0001",
+    "note": "Correspondências algébricas derivadas da calibração publicada. Resíduo verifica conversão numérica; não mede precisão física.",
+    "correspondences": [
+     {
+      "pixel": [
+       480.0,
+       594.0
+      ],
+      "world": [
+       480.0,
+       594.0
+      ]
+     },
+     {
+      "pixel": [
+       1440.0,
+       594.0
+      ],
+      "world": [
+       1440.0,
+       594.0
+      ]
+     },
+     {
+      "pixel": [
+       480.0,
+       1026.0
+      ],
+      "world": [
+       480.0,
+       1026.0
+      ]
+     },
+     {
+      "pixel": [
+       1440.0,
+       1026.0
+      ],
+      "world": [
+       1440.0,
+       1026.0
+      ]
+     }
+    ]
+   },
+   "annotations": {
+    "session": "nvidia-Camera_0001",
+    "events": []
+   },
+   "config": {},
+   "predictions": "{\"schema_version\": 1, \"frame_index\": 0, \"t\": 0.0, \"status\": \"observed\", \"detections\": [{\"track_id\": 2, \"cls\": \"person\", \"bbox\": [800.0, 100.0, 900.0, 500.0], \"touches_bottom\": false}]}\n{\"schema_version\": 1, \"frame_index\": 1, \"t\": 0.1, \"status\": \"observed\", \"detections\": [{\"track_id\": 2, \"cls\": \"person\", \"bbox\": [800.0, 100.0, 900.0, 500.0], \"touches_bottom\": false}]}\n"
+  },
+  "registry": {
+   "schema_version": 1,
+   "site_id": "nvidia-public-sample",
+   "floors": [
+    {
+     "floor_id": "ground",
+     "coordinate_frame": {
+      "frame_id": "nvidia-ground-m",
+      "unit": "m",
+      "origin": "Origem da calibração publicada",
+      "x_axis": "X do dataset",
+      "y_axis": "Y do dataset"
+     }
+    }
+   ],
+   "cameras": [
+    {
+     "camera_id": "Camera_0000",
+     "floor_id": "ground",
+     "segment_id": "sample-1",
+     "position_m": [
+      1.0,
+      2.0
+     ],
+     "coverage_m": null,
+     "projection_frame_id": "nvidia-ground-m",
+     "recording": {
+      "path": "Camera_0000/manifest.json",
+      "size_bytes": "<volatil>",
+      "sha256": "<volatil>"
+     },
+     "clock": {
+      "offset_s": 0.0,
+      "uncertainty_s": null,
+      "method": "Sincronização declarada pelo dataset; limite de erro não fornecido."
+     }
+    },
+    {
+     "camera_id": "Camera_0001",
+     "floor_id": "ground",
+     "segment_id": "sample-1",
+     "position_m": [
+      2.0,
+      2.0
+     ],
+     "coverage_m": null,
+     "projection_frame_id": "nvidia-ground-m",
+     "recording": {
+      "path": "Camera_0001/manifest.json",
+      "size_bytes": "<volatil>",
+      "sha256": "<volatil>"
+     },
+     "clock": {
+      "offset_s": 0.0,
+      "uncertainty_s": null,
+      "method": "Sincronização declarada pelo dataset; limite de erro não fornecido."
+     }
+    }
+   ]
+  },
+  "projection_errors": [
+   {
+    "camera_id": "Camera_0000",
+    "source_frame": 0,
+    "annotation_id": 1,
+    "error_m": 415.86656513838636,
+    "bbox_at_boundary": false
+   },
+   {
+    "camera_id": "Camera_0000",
+    "source_frame": 0,
+    "annotation_id": 2,
+    "error_m": 1073.1048411036084,
+    "bbox_at_boundary": true
+   },
+   {
+    "camera_id": "Camera_0000",
+    "source_frame": 3,
+    "annotation_id": 1,
+    "error_m": 414.9602390591173,
+    "bbox_at_boundary": false
+   },
+   {
+    "camera_id": "Camera_0000",
+    "source_frame": 3,
+    "annotation_id": 2,
+    "error_m": 1073.1048411036084,
+    "bbox_at_boundary": true
+   },
+   {
+    "camera_id": "Camera_0001",
+    "source_frame": 0,
+    "annotation_id": 2,
+    "error_m": 978.8059051722154,
+    "bbox_at_boundary": false
+   },
+   {
+    "camera_id": "Camera_0001",
+    "source_frame": 3,
+    "annotation_id": 2,
+    "error_m": 978.8059051722154,
+    "bbox_at_boundary": false
+   }
+  ],
+  "validation": {
+   "dataset": "nvidia",
+   "source_revision": "etag-1",
+   "importer_sha256": "<volatil>",
+   "code_revision": "rev",
+   "runs": 1,
+   "selection": "Quadros e câmeras explícitos; recorte de conveniência, não aleatório.",
+   "mode": "oracle",
+   "integration_status": "passed",
+   "frames_per_camera": 2,
+   "source_frame_ids": [
+    0,
+    3
+   ],
+   "source_fps": 30.0,
+   "sample_fps": 10.0,
+   "cameras": [
+    {
+     "camera_id": "Camera_0000",
+     "observations": 4,
+     "bbox_foot_to_world_annotation": {
+      "count": 4,
+      "median_m": 744.4857031209974,
+      "p95_m": 1073.1048411036084,
+      "max_m": 1073.1048411036084
+     },
+     "bbox_foot_to_world_annotation_unclipped": {
+      "count": 2,
+      "median_m": 415.4134020987518,
+      "p95_m": 415.82124883442293,
+      "max_m": 415.86656513838636
+     }
+    },
+    {
+     "camera_id": "Camera_0001",
+     "observations": 2,
+     "bbox_foot_to_world_annotation": {
+      "count": 2,
+      "median_m": 978.8059051722154,
+      "p95_m": 978.8059051722154,
+      "max_m": 978.8059051722154
+     },
+     "bbox_foot_to_world_annotation_unclipped": {
+      "count": 2,
+      "median_m": 978.8059051722154,
+      "p95_m": 978.8059051722154,
+      "max_m": 978.8059051722154
+     }
+    }
+   ],
+   "detector_validated": false,
+   "identity_association_validated": false,
+   "custody_validated": false,
+   "physical_calibration_accuracy_validated": false,
+   "limitations": [
+    "Somente pessoas anotadas; nenhuma anotação de posse/bagagem importada.",
+    "Desvio entre base da bbox e posição anotada mistura convenções/oclusão e calibração; não é erro puro da calibração.",
+    "Correspondências da calibração foram geradas algebricamente, não medidas no ambiente.",
+    "Recorte pequeno em oracle; não mede detecção, tracking aprendido ou redução de furtos."
+   ],
+   "inputs": [
+    {
+     "path": "calibration.json",
+     "size_bytes": "<volatil>",
+     "sha256": "<volatil>"
+    },
+    {
+     "path": "Camera_0000.mp4",
+     "size_bytes": "<volatil>",
+     "sha256": "<volatil>"
+    },
+    {
+     "path": "Camera_0001.mp4",
+     "size_bytes": "<volatil>",
+     "sha256": "<volatil>"
+    },
+    {
+     "path": "ground_truth.json",
+     "size_bytes": "<volatil>",
+     "sha256": "<volatil>"
+    }
+   ]
+  }
+ }
+}
