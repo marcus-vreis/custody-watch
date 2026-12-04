@@ -39,8 +39,9 @@ jobs:
 
       - name: tamanho da imagem
         run: |
-          bytes=$(docker image inspect custody-watch:ci --format '{{.Size}}')
-          echo "custody-watch:ci: $((bytes / 1000000)) MB (docker image inspect, descompactada)" | tee -a "$GITHUB_STEP_SUMMARY"
+          # `.Size` muda de sentido com o image store do daemon (containerd: conteúdo
+          # comprimido); `docker image ls` mostra as colunas rotuladas.
+          docker image ls custody-watch:ci | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: healthcheck do demo
         run: |
