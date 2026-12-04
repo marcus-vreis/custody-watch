@@ -83,7 +83,7 @@ def hash_cpu(pagina: str, nome: str, versao: str) -> tuple[str, str]:
 
 
 def _baixa(url: str) -> str:
-    with urllib.request.urlopen(url, timeout=60) as resposta:  # noqa: S310 (URL fixa, https)
+    with urllib.request.urlopen(url, timeout=60) as resposta:
         return resposta.read().decode("utf-8")
 
 
@@ -97,7 +97,7 @@ def torch_cpu(exportado: str) -> str:
 
 
 def main() -> int:
-    resultado = subprocess.run(  # noqa: S603 (argumentos fixos)
+    resultado = subprocess.run(
         [
             "uv",
             "export",
