@@ -1,6 +1,6 @@
 # Evaluation history
 
-Perception measurements, generated-footage and real-footage runs, and the evaluation harness record, moved verbatim from the [README](README.md). Numbers, caveats and source citations are unchanged. For the current status and a short summary, see the README; for multi-camera public-dataset evidence, see [PUBLIC_DATASET_VALIDATION.md](PUBLIC_DATASET_VALIDATION.md).
+Perception measurements, generated-footage and real-footage runs, and the evaluation harness record, moved verbatim from the [README](README.md), plus the explanation of the per-principle ablation findings (last section). Numbers, caveats and source citations are unchanged. For the current status and a short summary, see the README; for multi-camera public-dataset evidence, see [PUBLIC_DATASET_VALIDATION.md](PUBLIC_DATASET_VALIDATION.md).
 
 ## Perception: measured, and not where we thought
 
@@ -217,3 +217,79 @@ Both ends come from the same assumption, and fixing it meant stating what the re
 **Real footage with thefts in it now exists in the loop**, and it moved the blocker. Four staged thefts on real cameras were all lost before the logic saw them — see [Real footage](#real-footage-meva-and-ucf-crime).
 
 One requirement for that footage came out of the measurement, and would not have been guessed: the camera has to keep rolling for `max_occlusion_s` **after the bag leaves frame** — 30 s by default — and not merely for `unattended_time_s` after the abandonment. A scene that ends when the bag does produces an unresolvable event rather than a measurable one.
+
+## Ablation by principle: three findings
+
+The per-principle ablation (#159; `src/custody_watch/ablation.py`, `scripts/benchmark_scenarios.py --ablacao`) produced three results that looked wrong at first. None was a defect in the switches. The README holds the table; this section explains the three results and names the test that fixes each one. Tests: `tests/test_ablacao_achados.py`, `tests/test_ablation.py`, and `tests/test_readme_ablacao.py`, which recomputes the numbers below and in the README from the result file.
+
+All numbers come from `validation/cenarios-ablacao-2026-12-03.json`: schema 4, synthetic mode, 11 scenarios, fps 3, 10 and 25, seeds 0-9 at each noise level and 1 run without noise, commit `2273923`. Compared with the 2026-12-02 file it adds `sem_p3_menor_id`, `sem_p3_maior_id` and `sem_p3_no_raio`; the 432 per-seed cells of the earlier file are identical in the later one.
+
+### 1. `sem_p1` under `forte` noise drops exactly 0
+
+In the file, the drop of `sem_p1` under `forte` is 0.0 in all 10 seeds, in the P1 bucket and in total, at 3, 10 and 25 fps. The switch works; under `forte` it has nothing to switch off, so the variant and the full system run the same path.
+
+`NO_P1` changes one thing: in `_maybe_weak_bond` (`src/custody_watch/orchestrator.py`), the bond granted for prolonged static proximity becomes strong instead of weak. That point is reached only after `party.weak_bond_s` (60 s) of continuous proximity within `party.proximity_m` (2.0 m). In the two scenarios that depend on it (`sit_beside_then_take`, `owner_leaves_weak_stays`) the stranger sits at 0.8 x `proximity_m` = 1.6 m from the owner (`SIT_BESIDE_FRACTION` in `src/custody_watch/scenarios_groups.py`), a slack of 0.4 m. `forte` noise has a position sigma of 0.30 per person and axis (`NOISE_LEVELS` in `scripts/benchmark_scenarios.py`; the scenarios use an identity ground plane, so 1 px is 1 m). A frame measured beyond 2.0 m restarts the 60 s count, the weak bond never forms, and the two sessions are equal.
+
+Tests in `tests/test_ablacao_achados.py`:
+
+- under `forte`, at 3, 10 and 25 fps, seeds 0-9, the full system never emits `PARTY_JOINED_WEAK` in those two scenarios and `sem_p1` produces the same event log as the system;
+- positive control: under `leve` at 10 fps the weak bond forms in all 10 seeds and the variant diverges, so the test above is not vacuous;
+- at 25 fps in `sit_beside_then_take`, with position jitter alone the bond forms in 0 of 10 seeds, and with detection failures alone it forms in 10 of 10.
+
+Reading: this does not show that P1 is irrelevant under `forte`. It shows that the comparison is empty there, because of the 0.4 m slack of these scenarios against the declared noise.
+
+### 2. The result of `sem_p3` depends on one choice, and it is not the tie-break
+
+Switching off P3 forces a choice where the full system abstains, and the rule for that choice does not exist in the full system. The 2026-12-02 variant `sem_p3` chose by: nearest anchor among occluded anchors in re-adoption range; first person in the frame list among those tied at the smallest distance; lowest track id at the occlusion timeout; and, for a bag that moves with nobody within `owner_search_radius_m` (3 m), the nearest person wherever they are (the full system marks `AMBIGUA` with an empty candidate list there). Three variants isolate the rules:
+
+- `sem_p3_menor_id` and `sem_p3_maior_id`: always the lowest or the highest id among candidates;
+- `sem_p3_no_raio`: as `sem_p3`, but with nobody within `owner_search_radius_m` it stays `AMBIGUA`, as the full system does.
+
+Data, in `agregados.por_seed` and `agregados.ablacao`:
+
+- the two id variants have the same per-seed rate as `sem_p3` in all 72 cells (6 buckets x 3 fps x 4 noise conditions): on these 11 scenarios the tie-break changes no verdict;
+- `sem_p3_no_raio` differs from `sem_p3` in 21 of the 72 cells, all with noise;
+- without noise the four variants give the same total, 0.909 against 1.000, at 3, 10 and 25 fps.
+
+Drop at 10 fps (mean over 10 seeds, 95% Student-t interval over the paired differences; 3 and 25 fps are in the file):
+
+| Bucket | Noise | `sem_p3_no_raio` | `sem_p3` (and the id variants) |
+|---|---|---|---|
+| P3 | sem_ruido | +0.500 no CI (1 run) | +0.500 no CI (1 run) |
+| P3 | leve | +0.500 [+0.500, +0.500] | +0.500 [+0.500, +0.500] |
+| P3 | moderado | +0.250 [+0.061, +0.439] | +0.350 [+0.177, +0.523] |
+| P3 | forte | +0.000 [+0.000, +0.000] | +0.200 [+0.015, +0.385] |
+| total | sem_ruido | +0.091 no CI (1 run) | +0.091 no CI (1 run) |
+| total | leve | +0.091 [+0.091, +0.091] | +0.091 [+0.091, +0.091] |
+| total | moderado | +0.045 [+0.011, +0.080] | +0.073 [+0.032, +0.114] |
+| total | forte | +0.000 [+0.000, +0.000] | +0.109 [+0.049, +0.169] |
+
+The README table uses `sem_p3_no_raio` as "sem P3", because the description of the principle says that with no candidate the abstention stays, and `sem_p3` breaks that in the case above. `sem_p3` stays in the file.
+
+Tests in `tests/test_ablacao_achados.py` and `tests/test_ablation.py`:
+
+- two choice rules in one run raise `ValueError`;
+- in `new_track_between_occluded` the middle track is at the same geometric distance from both anchors; in floating point the anchor 102 comes out about 1e-16 m nearer, which is what decides `sem_p3`. `sem_p3_menor_id` picks 101 and `sem_p3_maior_id` picks 102;
+- a bag that moves alone with the only person at 6 m: the system and `sem_p3_no_raio` mark `AMBIGUA`; `sem_p3` and `sem_p3_menor_id` accuse that person;
+- at the occlusion timeout with candidates {3, 7}, `sem_p3_maior_id` accuses 7 and the other variants accuse 3;
+- without noise at 3 fps, the four P3 variants change the verdict of `new_track_between_occluded` only.
+
+### 3. `sem_p2` changes a scenario in the P3 bucket
+
+The coupling is real; it is not a classification error. In `new_track_between_occluded`, bags 101 and 102 are left, their owners go, an employee (track 5) stops in front of both, the bags disappear and a new track (120) returns between them.
+
+- Full system: the new track asks which occluded anchor it is (`adopt_occluded`, the P2 rule: position is identity). Two anchors are in range, so both bags become `AMBIGUA` (P3, `mark_ambiguous_candidates`). Nobody is accused.
+- `sem_p2`: `adopt_occluded` returns `None` before asking. Track 120 becomes a new bag, 101 and 102 stay occluded until `custody.max_occlusion_s` (30 s), and at the timeout each has a single candidate, the employee, who is accused for both. P3 abstains only when there are several candidates.
+
+The abstention of the system in this scenario lives inside the P2 branch. Switching P2 off removes the question and with it the chance for P3 to act. Calling the scenario P2 would not be exact either: the behaviour it checks (silence with two candidates) is P3, and `sem_p3` also changes its verdict. The scenario uses both principles, in series.
+
+Data: without noise, `sem_p2` changes `twin_bags_swapped_ids` (P2) and `new_track_between_occluded` (P3) to `acusacao_indevida` (`tests/test_ablation.py`). In the P3 bucket the drop of `sem_p2` is +0.500 without noise and under `leve` at 3, 10 and 25 fps.
+
+Tests in `tests/test_ablacao_achados.py` (3, 10 and 25 fps):
+
+- in the system, 101 and 102 become `AMBIGUA` through re-adoption (evidence carries `radius_m`) and the verdict is `mudo_correto`; under `sem_p2` there is no `BAG_AMBIGUOUS`, 120 appears as a new bag, 101 and 102 are removed by carrier 5, and the verdict is `acusacao_indevida`;
+- the `sem_p2` removals happen after the occlusion plus `max_occlusion_s`, that is, from the occlusion timeout and not from `carry_away`.
+
+### What this does not show
+
+The scenarios are 11, synthetic, with generated positions and no detector. The P1, P2 and P3 buckets hold 3, 2 and 2 scenarios. The noise levels are declared, not calibrated, and the interval covers only the seed variation over this fixed set of scenarios. The P3 choice rules are the four listed, not every possible rule.
