@@ -530,3 +530,202 @@ def test_caracteriza_partes_com_prefixo(tmp_path, numbers, message):
     write_marker(tmp_path, 2, 4, None)
     _, error = read_until_error(iter_journal(tmp_path, diagnostics=[]))
     assert str(error).endswith(message)
+
+
+# --- caracterização de _validate_envelope (via validate_record) ----------------
+# Travam mensagens e a ordem das validações antes da refatoração (S3776).
+
+
+def _validar(record):
+    with pytest.raises(ValueError) as erro:
+        journal_reader.validate_record(record)
+    return str(erro.value)
+
+
+def _lifecycle(kind="segment_start", **payload):
+    base = {"reason": "start" if kind == "segment_start" else "user_stop"}
+    return envelope(kind=kind, payload={**base, **payload})
+
+
+def test_envelope_valido_nao_levanta_para_evento_e_para_cada_lifecycle():
+    journal_reader.validate_record(envelope(kind="event"))
+    journal_reader.validate_record(envelope(kind="segment_start"))
+    journal_reader.validate_record(envelope(kind="segment_end"))
+    journal_reader.validate_record(
+        envelope(kind="segment_interrupted", payload={"reason": "source_stale"})
+    )
+
+
+def test_lifecycle_aceita_todos_os_campos_opcionais_e_lacuna_de_largura_zero():
+    journal_reader.validate_record(_lifecycle(local_monotonic_s=1, gap_start_s=2.5, gap_end_s=2.5))
+    journal_reader.validate_record(_lifecycle(gap_start_s=3.0))
+
+
+@pytest.mark.parametrize(
+    "registro",
+    [
+        [],
+        "envelope",
+        None,
+        {k: v for k, v in envelope().items() if k != "payload"},
+        {**envelope(), "extra": 1},
+        {**{k: v for k, v in envelope().items() if k != "payload"}, "extra": 1},
+    ],
+    ids=["lista", "texto", "none", "sem_campo", "campo_extra", "sem_payload_e_com_extra"],
+)
+def test_envelope_com_campos_incompativeis(registro):
+    assert _validar(registro) == "campos do envelope incompatíveis"
+
+
+@pytest.mark.parametrize("valor", [2, 0, True, 1.0, "1", None])
+def test_schema_version_deve_ser_o_inteiro_1(valor):
+    assert _validar(envelope(schema_version=valor)) == "schema_version deve ser o inteiro 1"
+
+
+@pytest.mark.parametrize("campo", ["session_id", "segment_id"])
+@pytest.mark.parametrize("valor", ["", "a b", "a/b", "x" * 65, 5, None, ["a"]])
+def test_slug_invalido_nomeia_o_campo(campo, valor):
+    assert _validar(envelope(**{campo: valor})) == f"slug inválido: {campo}"
+
+
+def test_slug_no_limite_de_64_caracteres_e_valido():
+    journal_reader.validate_record(envelope(session_id="x" * 64, segment_id="A-z_0"))
+
+
+@pytest.mark.parametrize("valor", [-1, True, 1.0, "0", None])
+def test_sequence_deve_ser_inteiro_nao_negativo(valor):
+    assert _validar(envelope(sequence=valor)) == "sequence deve ser inteiro não negativo"
+
+
+@pytest.mark.parametrize("valor", ["segment", "", None, 3, ["event"], {"k": 1}])
+def test_kind_de_registro_desconhecido(valor):
+    assert _validar(envelope(kind=valor)) == "kind de registro desconhecido"
+
+
+@pytest.mark.parametrize("payload", [[], "x", None, 1])
+def test_payload_deve_ser_objeto(payload):
+    assert _validar(envelope(payload=payload)) == "payload deve ser objeto JSON"
+    assert _validar(envelope(kind="event", payload=payload)) == "payload deve ser objeto JSON"
+
+
+def test_ordem_das_validacoes_do_envelope():
+    """Com vários defeitos, vale o primeiro da fila: campos, schema_version,
+    session_id, segment_id, sequence, kind, tipo do payload, conteúdo."""
+    registro = {
+        "schema_version": 2,
+        "session_id": "a b",
+        "segment_id": "c d",
+        "sequence": -1,
+        "kind": "desconhecido",
+        "payload": [],
+    }
+    correcoes = [
+        ("schema_version", 1, "schema_version deve ser o inteiro 1"),
+        ("session_id", "ok", "slug inválido: session_id"),
+        ("segment_id", "ok", "slug inválido: segment_id"),
+        ("sequence", 0, "sequence deve ser inteiro não negativo"),
+        ("kind", "segment_start", "kind de registro desconhecido"),
+        ("payload", {"reason": "start"}, "payload deve ser objeto JSON"),
+    ]
+    for campo, valor_bom, mensagem in correcoes:
+        assert _validar(registro) == mensagem
+        registro[campo] = valor_bom
+    journal_reader.validate_record(registro)
+
+
+def test_kind_desconhecido_vem_antes_do_tipo_do_payload():
+    assert _validar(envelope(kind="x", payload=[])) == "kind de registro desconhecido"
+
+
+def test_campos_do_envelope_vem_antes_de_valor_nao_finito():
+    """`_check_finite` roda antes de tudo, inclusive da checagem de campos."""
+    assert _validar({"x": float("nan")}) == "número JSON não finito"
+    assert _validar(envelope(payload={"reason": "start", "gap_start_s": float("inf")})) == (
+        "número JSON não finito"
+    )
+
+
+def test_evento_delega_o_payload_a_validacao_de_evento():
+    evento = envelope(kind="event")["payload"]
+    assert _validar(envelope(kind="event", payload={})) == "evento sem campos obrigatórios"
+    assert _validar(envelope(kind="event", payload={**evento, "kind": "nope"})) == (
+        "kind de evento desconhecido"
+    )
+    assert _validar(envelope(kind="event", payload={**evento, "evidence": []})) == (
+        "evidence deve ser objeto JSON"
+    )
+
+
+def test_evento_nao_passa_pela_regra_de_reason():
+    evento = envelope(kind="event")["payload"]
+    journal_reader.validate_record(envelope(kind="event", payload={**evento, "reason": 3}))
+
+
+@pytest.mark.parametrize(
+    ("kind", "payload"),
+    [
+        ("segment_start", {}),
+        ("segment_start", {"gap_start_s": 1.0}),
+        ("segment_start", {"reason": "start", "extra": 1}),
+        ("segment_start", {"reason": 1}),
+        ("segment_start", {"reason": None}),
+        ("segment_start", {"reason": "user_stop"}),
+        ("segment_end", {"reason": "start"}),
+        ("segment_end", {"reason": "read_failed"}),
+        ("segment_interrupted", {"reason": "end_of_file"}),
+    ],
+)
+def test_reason_incompativel_com_o_lifecycle(kind, payload):
+    assert _validar(envelope(kind=kind, payload=payload)) == "reason incompatível com o lifecycle"
+
+
+@pytest.mark.parametrize("reason", ["start", "reconnected"])
+def test_reasons_validos_de_segment_start(reason):
+    journal_reader.validate_record(envelope(payload={"reason": reason}))
+
+
+@pytest.mark.parametrize("campo", ["local_monotonic_s", "gap_start_s", "gap_end_s"])
+@pytest.mark.parametrize("valor", [True, "1", None, [1], {"a": 1}])
+def test_tempo_do_lifecycle_deve_ser_numero(campo, valor):
+    payload = {"reason": "start", "gap_start_s": 0.0, campo: valor}
+    if campo == "gap_start_s":
+        payload = {"reason": "start", campo: valor}
+    assert _validar(envelope(payload=payload)) == f"{campo} deve ser numérico finito"
+
+
+def test_tempos_do_lifecycle_sao_checados_na_ordem_dos_campos():
+    payload = {
+        "reason": "start",
+        "gap_end_s": "x",
+        "gap_start_s": "y",
+        "local_monotonic_s": "z",
+    }
+    assert _validar(envelope(payload=payload)) == "local_monotonic_s deve ser numérico finito"
+    del payload["local_monotonic_s"]
+    assert _validar(envelope(payload=payload)) == "gap_start_s deve ser numérico finito"
+    del payload["gap_start_s"]
+    assert _validar(envelope(payload=payload)) == "gap_end_s deve ser numérico finito"
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [{"gap_end_s": 5.0}, {"gap_start_s": 5.0, "gap_end_s": 4.99}],
+)
+def test_gap_end_exige_gap_start_anterior(extra):
+    assert _validar(_lifecycle(**extra)) == "gap_end_s exige gap_start_s anterior"
+
+
+def test_tipo_do_tempo_vem_antes_da_comparacao_da_lacuna():
+    payload = {"reason": "start", "gap_start_s": 9.0, "gap_end_s": "1"}
+    assert _validar(envelope(payload=payload)) == "gap_end_s deve ser numérico finito"
+
+
+def test_reason_vem_antes_dos_tempos():
+    payload = {"reason": "user_stop", "local_monotonic_s": "x"}
+    assert _validar(envelope(payload=payload)) == "reason incompatível com o lifecycle"
+
+
+def test_o_leitor_envolve_a_mensagem_do_envelope_com_o_local(tmp_path):
+    write_part(tmp_path, 0, [envelope(schema_version=2)])
+    with pytest.raises(JournalFormatError, match=r"000000\.jsonl:1: schema_version deve ser"):
+        list(iter_journal(tmp_path))
