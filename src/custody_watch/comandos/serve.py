@@ -48,6 +48,7 @@ from custody_watch.aovivo import (
     processa,
     quadros_de_arquivo,
 )
+from custody_watch.bag_registry import DEFAULT_ALIAS_IDLE_S
 from custody_watch.calibration import plane_from
 from custody_watch.config import Config, load_config
 from custody_watch.event_journal import JournalWriter
@@ -78,6 +79,16 @@ def _positive_timeout(value: str) -> float:
     if not math.isfinite(timeout) or timeout <= 0:
         raise argparse.ArgumentTypeError("timeout precisa ser número finito positivo")
     return timeout
+
+
+def _positive_seconds(value: str) -> float:
+    try:
+        seconds = float(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("esperado número finito positivo de segundos") from error
+    if not math.isfinite(seconds) or seconds <= 0:
+        raise argparse.ArgumentTypeError("esperado número finito positivo de segundos")
+    return seconds
 
 
 def _positive_int(value: str) -> int:
@@ -166,6 +177,14 @@ def _argumentos() -> argparse.Namespace:
         help="arquiva bagagens terminais por segmento; exige --journal-dir",
     )
     parser.add_argument(
+        "--alias-idle-s",
+        type=_positive_seconds,
+        help=(
+            "segundos sem uso até um alias de track sair da RAM para o arquivo terminal "
+            f"(default {DEFAULT_ALIAS_IDLE_S:g}); exige --archive-terminal-bags"
+        ),
+    )
+    parser.add_argument(
         "--journal-part-records",
         type=_positive_int,
         default=10000,
@@ -223,6 +242,8 @@ def _argumentos() -> argparse.Namespace:
         parser.error("--journal-fsync exige --journal-dir")
     if args.archive_terminal_bags and args.journal_dir is None:
         parser.error("--archive-terminal-bags exige --journal-dir")
+    if args.alias_idle_s is not None and not args.archive_terminal_bags:
+        parser.error("--alias-idle-s exige --archive-terminal-bags")
     if args.reconnect_attempts:
         if args.journal_dir is None:
             parser.error("--reconnect-attempts exige --journal-dir")
@@ -239,7 +260,13 @@ def _live_session(args, plane, config, log: EventLog, journal: JournalWriter | N
             raise ValueError("arquivo terminal exige journal com segmento ativo")
         try:
             archive = TerminalBagArchive(journal.directory / f"terminal-{segment}.sqlite")
-            return LiveSession(plane, config, events=log, terminal_archive=archive)
+            return LiveSession(
+                plane,
+                config,
+                events=log,
+                terminal_archive=archive,
+                alias_idle_s=getattr(args, "alias_idle_s", None),
+            )
         except (OSError, ValueError, sqlite3.Error) as error:
             raise TerminalArchiveUnavailable(
                 "não foi possível iniciar o arquivo terminal"

@@ -11,7 +11,8 @@ O que nunca sai:
   em andamento: tombstones e aliases dele ficam intactos), ou com arquivo
   auxiliar do SQLite (`-journal`, `-wal`, `-shm`) ao lado.
 Linhas dentro de um arquivo terminal nunca são apagadas: um arquivo sai
-inteiro ou fica inteiro. Aliases de track em RAM (`_by_track`) não são tocados.
+inteiro ou fica inteiro. Aliases de track em RAM (`_by_track`) não são tocados:
+quem os leva para o arquivo do segmento aberto é o próprio registro (#30).
 
 Antes de apagar, `retention.json` na sessão registra onde o journal recomeça
 (gravação atômica), e o leitor valida o trecho restante com esse marcador. Uma

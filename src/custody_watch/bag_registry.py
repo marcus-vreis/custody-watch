@@ -10,6 +10,7 @@ Regra P3: quando a reassociação é incerta, marcar AMBIGUA e calar.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TypeVar
@@ -23,6 +24,14 @@ DEFAULT_REGISTRY = RegistryConfig()
 
 MOVED_THRESHOLD_M = DEFAULT_REGISTRY.moved_threshold_m
 AMBIGUITY_RADIUS_M = DEFAULT_REGISTRY.ambiguity_radius_m
+
+DEFAULT_ALIAS_IDLE_S = 60.0
+"""Janela padrão para alias de track ocioso sair da RAM, só com arquivo (#30).
+
+Alias expirado continua resolvendo a mesma bagagem pelo arquivo; a janela troca
+RAM por leitura em disco e não muda identidade. O dobro do `max_occlusion_s`
+default deixa na RAM todo track que ainda participa de decisão de oclusão.
+"""
 
 _T = TypeVar("_T")
 
@@ -43,7 +52,26 @@ class BagRegistry:
         config: RegistryConfig = DEFAULT_REGISTRY,
         *,
         terminal_archive: TerminalBagArchive | None = None,
+        alias_idle_s: float | None = None,
     ) -> None:
+        """`alias_idle_s` só vale com `terminal_archive` (default
+        `DEFAULT_ALIAS_IDLE_S`). Sem arquivo não há de onde recuperar a
+        identidade, então nenhum alias expira e o mapa fica como sempre foi."""
+        if terminal_archive is None and alias_idle_s is not None:
+            raise ValueError("expirar aliases exige arquivo terminal")
+        if alias_idle_s is not None and not (math.isfinite(alias_idle_s) and alias_idle_s > 0):
+            raise ValueError("janela de alias ocioso deve ser positiva e finita")
+        self._alias_idle_s = (
+            None
+            if terminal_archive is None
+            else DEFAULT_ALIAS_IDLE_S
+            if alias_idle_s is None
+            else alias_idle_s
+        )
+        self._alias_seen: dict[int, float] = {}
+        """Último instante em que cada alias residente foi usado, do mais
+        antigo ao mais recente (ordem de inserção). Só com expiração ligada."""
+        self._now = -math.inf
         self._bags: dict[int, Bag] = {}
         self._by_track: dict[int, int] = {}
         self._unresolved: dict[int, Bag] = {}
@@ -112,12 +140,61 @@ class BagRegistry:
                 raise ValueError("ID terminal não pode trocar de bagagem")
         if bag_id not in self._bags:
             if self._archive is not None and self.get(bag_id) is not None:
+                self._unspill(track_id)
                 previous_links = self._archive_call(self._archive.links, {track_id})
                 self._archive_call(self._archive.link, track_id, bag_id)
                 self._archived_links += int(not previous_links)
                 return
             raise KeyError(f"bagagem {bag_id} não registrada")
+        if self._alias_idle_s is not None:
+            self._unspill(track_id)
+            self._alias_seen.pop(track_id, None)
+            self._alias_seen[track_id] = self._now
         self._by_track[track_id] = bag_id
+
+    def _unspill(self, track_id: int) -> None:
+        """Religar um track esquece o alias ocioso dele no disco.
+
+        Senão o alvo antigo voltaria a valer quando a bagagem dele fosse
+        arquivada, e o novo alvo passaria a ter duas fontes.
+        """
+        if self._alias_idle_s is not None:
+            self._archived_links -= self._archive_call(self._archive.unspill, track_id)
+
+    def touch(self, track_id: int, t: float) -> None:
+        """O track foi visto em `t`: o alias dele, se residente, segue vivo."""
+        if self._alias_idle_s is None:
+            return
+        self._now = max(self._now, t)
+        if track_id in self._alias_seen:
+            self._alias_seen.pop(track_id)
+            self._alias_seen[track_id] = t
+
+    def expire_idle_aliases(self, t: float) -> int:
+        """Leva para o arquivo os aliases sem uso há mais de `alias_idle_s`.
+
+        Só com arquivo terminal; sem ele é operação nula. O alias continua
+        resolvendo a mesma bagagem por `get_by_track`/`links`, agora pelo disco,
+        e vira tombstone quando ela encerrar. Alias visto dentro da janela não
+        sai. A RAM só é liberada depois da transação confirmada.
+        """
+        if self._alias_idle_s is None:
+            return 0
+        self._now = max(self._now, t)
+        corte = t - self._alias_idle_s
+        ociosos = {}
+        for track, visto in self._alias_seen.items():
+            if visto >= corte:
+                break
+            ociosos[track] = self._by_track[track]
+        if not ociosos:
+            return 0
+        self._archive_call(self._archive.spill, ociosos)
+        for track in ociosos:
+            self._by_track.pop(track)
+            self._alias_seen.pop(track)
+        self._archived_links += len(ociosos)
+        return len(ociosos)
 
     def links(self, *, track_ids: set[int] | None = None) -> dict[int, int]:
         """Mapa de track bruto para `bag_id` canônico, só onde houve
@@ -185,6 +262,7 @@ class BagRegistry:
         self._bags.pop(bag.bag_id)
         for track in aliases:
             self._by_track.pop(track)
+            self._alias_seen.pop(track, None)
 
     def archive_terminal_bags(self) -> int:
         """Arquiva somente custódias encerradas; sem arquivo é uma operação nula."""

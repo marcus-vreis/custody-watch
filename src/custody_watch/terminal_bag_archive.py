@@ -1,4 +1,8 @@
-"""Snapshots terminais locais; arquivo novo por registro, sem restaurar custódia."""
+"""Snapshots terminais locais; arquivo novo por registro, sem restaurar custódia.
+
+Também guarda aliases ociosos de custódias ainda abertas (#30): saem da RAM do
+registro, continuam resolvendo a mesma bagagem e viram tombstone junto com ela.
+"""
 
 from __future__ import annotations
 
@@ -24,6 +28,11 @@ class TerminalBagArchive:
     Conexões são fechadas em cada operação. Não mantém cache Python de registros;
     consultas completas são explícitas e não pertencem ao caminho por frame.
     O arquivo cresce no disco; não substitui o journal nem limita outras coleções.
+
+    `aliases` são tombstones: apontam só para bagagem terminal e nunca trocam de
+    alvo. `idle_aliases` são aliases ociosos de bagagem ainda residente; o
+    registro os apaga ao religar o track e `persist` os move para `aliases` na
+    mesma transação que encerra a bagagem.
     """
 
     def __init__(self, path: Path | str) -> None:
@@ -38,8 +47,10 @@ class TerminalBagArchive:
                 "CREATE TABLE bags (bag_id TEXT PRIMARY KEY, payload TEXT NOT NULL);"
                 "CREATE TABLE aliases (track_id TEXT PRIMARY KEY, bag_id TEXT NOT NULL "
                 "REFERENCES bags(bag_id));"
+                "CREATE TABLE idle_aliases (track_id TEXT PRIMARY KEY, bag_id TEXT NOT NULL);"
+                "CREATE INDEX idle_aliases_bag ON idle_aliases(bag_id);"
                 "CREATE TABLE metadata (namespace TEXT NOT NULL);"
-                "PRAGMA user_version=1;"
+                "PRAGMA user_version=2;"
             )
             connection.execute("INSERT INTO metadata VALUES (?)", (self._namespace,))
 
@@ -56,7 +67,7 @@ class TerminalBagArchive:
             if not initializing:
                 version = connection.execute("PRAGMA user_version").fetchone()[0]
                 namespaces = connection.execute("SELECT namespace FROM metadata").fetchall()
-                if version != 1 or namespaces != [(self._namespace,)]:
+                if version != 2 or namespaces != [(self._namespace,)]:
                     raise ValueError("namespace ou versão do arquivo terminal incompatível")
             with connection:
                 yield connection
@@ -84,6 +95,26 @@ class TerminalBagArchive:
                 "INSERT INTO aliases VALUES (?, ?)",
                 [(str(track), str(target)) for track, target in aliases.items()],
             )
+            connection.execute(
+                "INSERT INTO aliases SELECT track_id, bag_id FROM idle_aliases WHERE bag_id=?",
+                (str(bag.bag_id),),
+            )
+            connection.execute("DELETE FROM idle_aliases WHERE bag_id=?", (str(bag.bag_id),))
+
+    def spill(self, aliases: dict[int, int]) -> None:
+        """Guarda aliases ociosos de custódia aberta, numa transação só."""
+        with self._connection() as connection:
+            connection.executemany(
+                "INSERT OR REPLACE INTO idle_aliases VALUES (?, ?)",
+                [(str(track), str(target)) for track, target in aliases.items()],
+            )
+
+    def unspill(self, track_id: int) -> int:
+        """Esquece o alias ocioso do track, que o registro vai religar; devolve 0 ou 1."""
+        with self._connection() as connection:
+            return connection.execute(
+                "DELETE FROM idle_aliases WHERE track_id=?", (str(track_id),)
+            ).rowcount
 
     @staticmethod
     def _decode(text: str, bag_id: int) -> Bag:
@@ -109,6 +140,10 @@ class TerminalBagArchive:
             row = connection.execute(
                 "SELECT bag_id FROM aliases WHERE track_id=?", (str(track_id),)
             ).fetchone()
+            if row is None:
+                row = connection.execute(
+                    "SELECT bag_id FROM idle_aliases WHERE track_id=?", (str(track_id),)
+                ).fetchone()
         return track_id if row is None else int(row[0])
 
     def link(self, track_id: int, bag_id: int) -> None:
@@ -125,15 +160,20 @@ class TerminalBagArchive:
     def links(self, track_ids: set[int] | None = None) -> dict[int, int]:
         with self._connection() as connection:
             if track_ids is None:
-                rows = connection.execute("SELECT track_id, bag_id FROM aliases").fetchall()
+                rows = connection.execute(
+                    "SELECT track_id, bag_id FROM idle_aliases "
+                    "UNION ALL SELECT track_id, bag_id FROM aliases"
+                ).fetchall()
             else:
                 rows = []
                 for track_id in track_ids:
-                    row = connection.execute(
-                        "SELECT track_id, bag_id FROM aliases WHERE track_id=?", (str(track_id),)
-                    ).fetchone()
-                    if row is not None:
-                        rows.append(row)
+                    rows.extend(
+                        connection.execute(
+                            "SELECT track_id, bag_id FROM idle_aliases WHERE track_id=?1 "
+                            "UNION ALL SELECT track_id, bag_id FROM aliases WHERE track_id=?1",
+                            (str(track_id),),
+                        ).fetchall()
+                    )
         return {int(track): int(bag) for track, bag in rows}
 
     def all(self) -> list[Bag]:
@@ -145,5 +185,7 @@ class TerminalBagArchive:
     def counts(self) -> dict[str, int]:
         with self._connection() as connection:
             bags = connection.execute("SELECT COUNT(*) FROM bags").fetchone()[0]
-            links = connection.execute("SELECT COUNT(*) FROM aliases").fetchone()[0]
+            links = connection.execute(
+                "SELECT (SELECT COUNT(*) FROM aliases) + (SELECT COUNT(*) FROM idle_aliases)"
+            ).fetchone()[0]
         return {"bags": bags, "bag_links": links}

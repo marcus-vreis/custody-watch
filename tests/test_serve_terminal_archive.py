@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from custody_watch.bag_registry import DEFAULT_ALIAS_IDLE_S
 from custody_watch.config import Config
 from custody_watch.events import EventLog
 from custody_watch.journal_reader import iter_journal
@@ -40,6 +41,28 @@ def test_flag_exige_journal_e_default_fica_desativado(monkeypatch):
         "sys.argv", ["serve.py", "0", "--archive-terminal-bags", "--journal-dir", "unused"]
     )
     assert serve._argumentos().archive_terminal_bags is True
+
+
+def test_janela_de_alias_ocioso_exige_arquivo_e_chega_ao_registro(tmp_path, monkeypatch):
+    base = ["serve.py", "0", "--journal-dir", "unused"]
+    monkeypatch.setattr("sys.argv", base)
+    assert serve._argumentos().alias_idle_s is None
+    for invalida in (["--alias-idle-s", "5"], ["--archive-terminal-bags", "--alias-idle-s", "0"]):
+        monkeypatch.setattr("sys.argv", base + invalida)
+        with pytest.raises(SystemExit) as caught:
+            serve._argumentos()
+        assert caught.value.code == 2
+    monkeypatch.setattr("sys.argv", [*base, "--archive-terminal-bags", "--alias-idle-s", "7.5"])
+    assert serve._argumentos().alias_idle_s == 7.5
+
+    for janela, efetiva in ((None, DEFAULT_ALIAS_IDLE_S), (7.5, 7.5)):
+        args = args_for(tmp_path / str(janela))
+        args.alias_idle_s = janela
+        session, writer = serve._session(args, PLANO, Config())
+        try:
+            assert session._s.registry._alias_idle_s == efetiva
+        finally:
+            writer.close()
 
 
 def test_sessao_cria_arquivo_no_segmento_e_telemetria_sem_ler_historico(tmp_path, monkeypatch):

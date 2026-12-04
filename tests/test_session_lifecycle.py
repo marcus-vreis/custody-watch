@@ -60,7 +60,7 @@ def test_colecao_nova_exige_atualizar_instrumentacao_e_contrato_de_retencao():
                 "together_since",
             },
         ),
-        (state.registry, {"_bags", "_by_track", "_unresolved"}),
+        (state.registry, {"_bags", "_by_track", "_unresolved", "_alias_seen"}),
         (state.linker, {"_windows", "_canonical", "_pending", "_pending_since"}),
         (state.parties, {"_parties", "_party_of"}),
         (state.flags, {"_by_person"}),
