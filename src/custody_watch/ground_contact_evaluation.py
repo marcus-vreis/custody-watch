@@ -13,6 +13,26 @@ from .multicamera_media import FrameImages
 from .multicamera_replay import frame_to_dict, iter_synchronized
 
 
+def _camera_bounds(camera, declaration, images, verified):
+    if camera.recording.manifest["source"]["kind"] == "synthetic":
+        return "synthetic_declared"
+    if not camera.recording.source_verified or camera.recording_path is None:
+        return "unavailable"
+    indices = sorted({o.frame_index for o in declaration.observations})
+    if not indices:
+        return "not_checked"
+    for index in indices:
+        encoded = images.get(camera.camera_id, camera.segment_id, index, resolution="source")
+        image = cv2.imdecode(np.frombuffer(encoded.data, dtype=np.uint8), cv2.IMREAD_COLOR)
+        if image is None:
+            raise ValueError("image_size_px: não foi possível verificar o quadro")
+        size = image.shape[1], image.shape[0]
+        if declaration.image_size_px != size:
+            raise ValueError("image_size_px: dimensões divergem do vídeo local")
+        verified.add((camera.camera_id, index))
+    return "verified_source"
+
+
 def _image_bounds(registry, contacts):
     known = {camera.camera_id: camera for camera in registry.cameras}
     needs_video = any(
@@ -26,26 +46,7 @@ def _image_bounds(registry, contacts):
     verified = set()
     for declaration in contacts.cameras:
         camera = known[declaration.camera_id]
-        if camera.recording.manifest["source"]["kind"] == "synthetic":
-            result[camera.camera_id] = "synthetic_declared"
-            continue
-        if not camera.recording.source_verified or camera.recording_path is None:
-            result[camera.camera_id] = "unavailable"
-            continue
-        indices = sorted({o.frame_index for o in declaration.observations})
-        if not indices:
-            result[camera.camera_id] = "not_checked"
-            continue
-        for index in indices:
-            encoded = images.get(camera.camera_id, camera.segment_id, index, resolution="source")
-            image = cv2.imdecode(np.frombuffer(encoded.data, dtype=np.uint8), cv2.IMREAD_COLOR)
-            if image is None:
-                raise ValueError("image_size_px: não foi possível verificar o quadro")
-            size = image.shape[1], image.shape[0]
-            if declaration.image_size_px != size:
-                raise ValueError("image_size_px: dimensões divergem do vídeo local")
-            verified.add((camera.camera_id, index))
-        result[camera.camera_id] = "verified_source"
+        result[camera.camera_id] = _camera_bounds(camera, declaration, images, verified)
     return result, verified
 
 

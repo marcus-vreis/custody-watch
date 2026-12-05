@@ -25,6 +25,24 @@ class OperatingPoint:
     rfa: float  # falsos alarmes por minuto
 
 
+def _resolve_total_true(events: Sequence[ScoredEvent], total_positives: int | None) -> int:
+    detectados = sum(1 for e in events if e.is_true_event)
+
+    if total_positives is None:
+        total_true = detectados
+    elif total_positives < detectados:
+        raise ValueError(
+            f"total_positives ({total_positives}) menor que os {detectados} "
+            f"positivos presentes na lista"
+        )
+    else:
+        total_true = total_positives
+
+    if total_true == 0:
+        raise ValueError("nenhum evento verdadeiro no ground truth")
+    return total_true
+
+
 def p_miss_at_rfa(
     events: Sequence[ScoredEvent],
     video_minutes: float,
@@ -48,20 +66,7 @@ def p_miss_at_rfa(
     if video_minutes <= 0:
         raise ValueError("video_minutes deve ser positivo")
 
-    detectados = sum(1 for e in events if e.is_true_event)
-
-    if total_positives is None:
-        total_true = detectados
-    elif total_positives < detectados:
-        raise ValueError(
-            f"total_positives ({total_positives}) menor que os {detectados} "
-            f"positivos presentes na lista"
-        )
-    else:
-        total_true = total_positives
-
-    if total_true == 0:
-        raise ValueError("nenhum evento verdadeiro no ground truth")
+    total_true = _resolve_total_true(events, total_positives)
 
     budget = target_rfa * video_minutes
     ordered = sorted(events, key=lambda e: e.score, reverse=True)

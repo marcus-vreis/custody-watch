@@ -139,6 +139,37 @@ def _sessao(sessao: SessionReport, index: int, media: dict, omitted: set) -> str
 </section>"""
 
 
+def _clip_candidates(sessions: list[SessionReport]) -> list:
+    candidates = []
+    for session_index, session in enumerate(sessions):
+        for position, item in enumerate(session.items):
+            if item.clip_path is None or not item.clip_path.is_file():
+                continue
+            size = item.clip_path.stat().st_size
+            image_size = len(_image_markup(item, "data:image/gif;base64,").encode("utf-8"))
+            delta = image_size + 4 * ((size + 2) // 3) - len(OMITTED_CLIP.encode("utf-8"))
+            candidates.append(((item.rank, session_index, position), item.clip_path, size, delta))
+    return candidates
+
+
+def _select_clips(candidates: list, baseline_size: int, max_bytes: int) -> list:
+    full_size = baseline_size + sum(c[3] for c in candidates)
+    if candidates:
+        full_size -= len(BUDGET_NOTICE.encode("utf-8"))
+    if full_size <= max_bytes:
+        return candidates
+    if baseline_size > max_bytes:
+        raise ValueError("conteúdo textual do relatório excede max_bytes; divida as sessões")
+    selected = []
+    used = baseline_size
+    for candidate in sorted(candidates):
+        if used + candidate[3] > max_bytes:
+            break
+        selected.append(candidate)
+        used += candidate[3]
+    return selected
+
+
 def render_report(
     sessions: list[SessionReport],
     *,
@@ -154,34 +185,11 @@ def render_report(
     """
     if type(max_bytes) is not int or max_bytes <= 0:
         raise ValueError("max_bytes: esperado inteiro positivo")
-    candidates = []
-    for session_index, session in enumerate(sessions):
-        for position, item in enumerate(session.items):
-            if item.clip_path is not None and item.clip_path.is_file():
-                size = item.clip_path.stat().st_size
-                image_size = len(_image_markup(item, "data:image/gif;base64,").encode("utf-8"))
-                delta = image_size + 4 * ((size + 2) // 3) - len(OMITTED_CLIP.encode("utf-8"))
-                candidates.append(
-                    ((item.rank, session_index, position), item.clip_path, size, delta)
-                )
+    candidates = _clip_candidates(sessions)
     omitted = {(priority[1], priority[2]) for priority, *_ in candidates}
     baseline = _render_report(sessions, titulo=titulo, aviso=aviso, media={}, omitted=omitted)
     baseline_size = len(baseline.encode("utf-8"))
-    full_size = baseline_size + sum(c[3] for c in candidates)
-    if candidates:
-        full_size -= len(BUDGET_NOTICE.encode("utf-8"))
-    selected = []
-    if full_size <= max_bytes:
-        selected = candidates
-    else:
-        if baseline_size > max_bytes:
-            raise ValueError("conteúdo textual do relatório excede max_bytes; divida as sessões")
-        used = baseline_size
-        for candidate in sorted(candidates):
-            if used + candidate[3] > max_bytes:
-                break
-            selected.append(candidate)
-            used += candidate[3]
+    selected = _select_clips(candidates, baseline_size, max_bytes)
     media = {}
     for priority, path, size, _ in selected:
         key = (priority[1], priority[2])
