@@ -1,0 +1,554 @@
+{
+  "schema_version": 1,
+  "mode": "synthetic_cpu",
+  "seed": 7,
+  "input_frames": 8000,
+  "sample_every": 100,
+  "code_revision": "db60e0547e6c270bfd229a228df298fa434e5134",
+  "runs_per_mode": 1,
+  "command": "python scripts/soak_session.py --output <dir> --frames 8000 --sample-every 100 --seed 7 [--appearance] [--archive-terminal-bags] (4 combinações, um run cada); python scripts/soak_appearance_report.py",
+  "generated_utc": "2026-12-05T02:06:57.839483+00:00",
+  "method": {
+    "final": "counts do último snapshot do run",
+    "growth_per_1000_frames": "inclinação de mínimos quadrados de counts contra input_frames nas amostras (a cada sample_every), vezes 1000; _second_half usa só as amostras da segunda metade",
+    "bytes_per_entry": "deep_bytes / entradas; deep_bytes é sys.getsizeof recursivo por id no fim da sessão (scripts/soak_session.py: deep_sizeof), sem overhead do alocador nem fragmentação",
+    "appearance": "assinatura sintética de 48 dimensões por quadro nos tracks de pessoa (soak_session.py --appearance); sem imagem real"
+  },
+  "cases": {
+    "sem_aparencia_sem_arquivo": {
+      "summary_file": "outputs\\r2-sem-ap-sem-arq\\summary.json",
+      "input_frames": 8000,
+      "events_total": 466,
+      "appearance_samples_final": 77,
+      "archive_terminal_enabled": false,
+      "appearance": false,
+      "revision": "db60e0547e6c270bfd229a228df298fa434e5134",
+      "dirty": false,
+      "collections": {
+        "missing": {
+          "final": 80,
+          "budget": 64,
+          "within_budget": false,
+          "growth_per_1000_frames": 9.999999999999996,
+          "growth_per_1000_frames_second_half": 9.999999999999998,
+          "deep_bytes": 13440,
+          "bytes_per_entry": 168.0,
+          "bytes_note": null
+        },
+        "contact_flagged": {
+          "final": 79,
+          "budget": 64,
+          "within_budget": false,
+          "growth_per_1000_frames": 9.999999999999996,
+          "growth_per_1000_frames_second_half": 10.0,
+          "deep_bytes": 17256,
+          "bytes_per_entry": 218.43037974683546,
+          "bytes_note": null
+        },
+        "history_identities": {
+          "final": 80,
+          "budget": 64,
+          "within_budget": false,
+          "growth_per_1000_frames": 9.999999999999996,
+          "growth_per_1000_frames_second_half": 9.999999999999998,
+          "deep_bytes": 704399,
+          "bytes_per_entry": 8804.9875,
+          "bytes_note": null
+        },
+        "groups": {
+          "final": 80,
+          "budget": 64,
+          "within_budget": false,
+          "growth_per_1000_frames": 9.999999999999996,
+          "growth_per_1000_frames_second_half": 9.999999999999998,
+          "deep_bytes": 28328,
+          "bytes_per_entry": 354.1,
+          "bytes_note": null
+        },
+        "group_members": {
+          "final": 80,
+          "budget": 64,
+          "within_budget": false,
+          "growth_per_1000_frames": 9.999999999999996,
+          "growth_per_1000_frames_second_half": 9.999999999999998,
+          "deep_bytes": null,
+          "bytes_per_entry": null,
+          "bytes_note": "dentro de groups"
+        },
+        "party_membership": {
+          "final": 80,
+          "budget": 64,
+          "within_budget": false,
+          "growth_per_1000_frames": 9.999999999999996,
+          "growth_per_1000_frames_second_half": 9.999999999999998,
+          "deep_bytes": 6520,
+          "bytes_per_entry": 81.5,
+          "bytes_note": null
+        },
+        "gate_tracks": {
+          "final": 237,
+          "budget": 192,
+          "within_budget": false,
+          "growth_per_1000_frames": 29.663033286450997,
+          "growth_per_1000_frames_second_half": 29.66202090592335,
+          "deep_bytes": 63140,
+          "bytes_per_entry": 266.41350210970467,
+          "bytes_note": null
+        },
+        "linker_windows": {
+          "final": 80,
+          "budget": 64,
+          "within_budget": false,
+          "growth_per_1000_frames": 9.999999999999996,
+          "growth_per_1000_frames_second_half": 9.999999999999998,
+          "deep_bytes": 26360,
+          "bytes_per_entry": 329.5,
+          "bytes_note": null
+        },
+        "linker_aliases": {
+          "final": 80,
+          "budget": 64,
+          "within_budget": false,
+          "growth_per_1000_frames": 9.999999999999996,
+          "growth_per_1000_frames_second_half": 9.999999999999998,
+          "deep_bytes": 4504,
+          "bytes_per_entry": 56.3,
+          "bytes_note": null
+        },
+        "linker_pending": {
+          "final": 77,
+          "budget": 64,
+          "within_budget": false,
+          "growth_per_1000_frames": 9.663033286451006,
+          "growth_per_1000_frames_second_half": 9.662020905923344,
+          "deep_bytes": 11716,
+          "bytes_per_entry": 152.15584415584416,
+          "bytes_note": null
+        },
+        "linker_pending_since": {
+          "final": 77,
+          "budget": 64,
+          "within_budget": false,
+          "growth_per_1000_frames": 9.663033286451006,
+          "growth_per_1000_frames_second_half": 9.662020905923344,
+          "deep_bytes": 6268,
+          "bytes_per_entry": 81.40259740259741,
+          "bytes_note": null
+        },
+        "flag_people": {
+          "final": 79,
+          "budget": 64,
+          "within_budget": false,
+          "growth_per_1000_frames": 9.999999999999996,
+          "growth_per_1000_frames_second_half": 10.0,
+          "deep_bytes": 37907,
+          "bytes_per_entry": 479.8354430379747,
+          "bytes_note": null
+        }
+      }
+    },
+    "sem_aparencia_com_arquivo": {
+      "summary_file": "outputs\\r2-sem-ap-com-arq\\summary.json",
+      "input_frames": 8000,
+      "events_total": 466,
+      "appearance_samples_final": 77,
+      "archive_terminal_enabled": true,
+      "appearance": false,
+      "revision": "db60e0547e6c270bfd229a228df298fa434e5134",
+      "dirty": false,
+      "collections": {
+        "missing": {
+          "final": 2,
+          "budget": 64,
+          "within_budget": true,
+          "growth_per_1000_frames": 0.009259259259259396,
+          "growth_per_1000_frames_second_half": -1.190756939963861e-16,
+          "deep_bytes": 496,
+          "bytes_per_entry": 248.0,
+          "bytes_note": null
+        },
+        "contact_flagged": {
+          "final": 1,
+          "budget": 64,
+          "within_budget": true,
+          "growth_per_1000_frames": 0.009259259259259323,
+          "growth_per_1000_frames_second_half": -5.953784699819305e-17,
+          "deep_bytes": 328,
+          "bytes_per_entry": 328.0,
+          "bytes_note": null
+        },
+        "history_identities": {
+          "final": 1,
+          "budget": 64,
+          "within_budget": true,
+          "growth_per_1000_frames": 1.213285787129383e-16,
+          "growth_per_1000_frames_second_half": -5.953784699819305e-17,
+          "deep_bytes": 9171,
+          "bytes_per_entry": 9171.0,
+          "bytes_note": null
+        },
+        "groups": {
+          "final": 18,
+          "budget": 64,
+          "within_budget": true,
+          "growth_per_1000_frames": 1.8125879043600561,
+          "growth_per_1000_frames_second_half": 1.6986062717770032,
+          "deep_bytes": 7064,
+          "bytes_per_entry": 392.44444444444446,
+          "bytes_note": null
+        },
+        "group_members": {
+          "final": 18,
+          "budget": 64,
+          "within_budget": true,
+          "growth_per_1000_frames": 1.8125879043600561,
+          "growth_per_1000_frames_second_half": 1.6986062717770032,
+          "deep_bytes": null,
+          "bytes_per_entry": null,
+          "bytes_note": "dentro de groups"
+        },
+        "party_membership": {
+          "final": 18,
+          "budget": 64,
+          "within_budget": true,
+          "growth_per_1000_frames": 1.8125879043600561,
+          "growth_per_1000_frames_second_half": 1.6986062717770032,
+          "deep_bytes": 2120,
+          "bytes_per_entry": 117.77777777777777,
+          "bytes_note": null
+        },
+        "gate_tracks": {
+          "final": 8,
+          "budget": 192,
+          "within_budget": true,
+          "growth_per_1000_frames": 0.06997187060478291,
+          "growth_per_1000_frames_second_half": -0.020905923344947865,
+          "deep_bytes": 2224,
+          "bytes_per_entry": 278.0,
+          "bytes_note": null
+        },
+        "linker_windows": {
+          "final": 3,
+          "budget": 64,
+          "within_budget": true,
+          "growth_per_1000_frames": 0.02754336615096143,
+          "growth_per_1000_frames_second_half": -1.927060415645953e-16,
+          "deep_bytes": 1264,
+          "bytes_per_entry": 421.3333333333333,
+          "bytes_note": null
+        },
+        "linker_aliases": {
+          "final": 3,
+          "budget": 64,
+          "within_budget": true,
+          "growth_per_1000_frames": 0.02754336615096143,
+          "growth_per_1000_frames_second_half": -1.927060415645953e-16,
+          "deep_bytes": 436,
+          "bytes_per_entry": 145.33333333333334,
+          "bytes_note": null
+        },
+        "linker_pending": {
+          "final": 77,
+          "budget": 64,
+          "within_budget": false,
+          "growth_per_1000_frames": 9.663033286451006,
+          "growth_per_1000_frames_second_half": 9.662020905923344,
+          "deep_bytes": 11716,
+          "bytes_per_entry": 152.15584415584416,
+          "bytes_note": null
+        },
+        "linker_pending_since": {
+          "final": 77,
+          "budget": 64,
+          "within_budget": false,
+          "growth_per_1000_frames": 9.663033286451006,
+          "growth_per_1000_frames_second_half": 9.662020905923344,
+          "deep_bytes": 6268,
+          "bytes_per_entry": 81.40259740259741,
+          "bytes_note": null
+        },
+        "flag_people": {
+          "final": 79,
+          "budget": 64,
+          "within_budget": false,
+          "growth_per_1000_frames": 9.999999999999996,
+          "growth_per_1000_frames_second_half": 10.0,
+          "deep_bytes": 37907,
+          "bytes_per_entry": 479.8354430379747,
+          "bytes_note": null
+        }
+      }
+    },
+    "com_aparencia_sem_arquivo": {
+      "summary_file": "outputs\\r2-com-ap-sem-arq\\summary.json",
+      "input_frames": 8000,
+      "events_total": 466,
+      "appearance_samples_final": 5484,
+      "archive_terminal_enabled": false,
+      "appearance": true,
+      "revision": "db60e0547e6c270bfd229a228df298fa434e5134",
+      "dirty": false,
+      "collections": {
+        "missing": {
+          "final": 80,
+          "budget": 64,
+          "within_budget": false,
+          "growth_per_1000_frames": 9.999999999999996,
+          "growth_per_1000_frames_second_half": 9.999999999999998,
+          "deep_bytes": 13440,
+          "bytes_per_entry": 168.0,
+          "bytes_note": null
+        },
+        "contact_flagged": {
+          "final": 79,
+          "budget": 64,
+          "within_budget": false,
+          "growth_per_1000_frames": 9.999999999999996,
+          "growth_per_1000_frames_second_half": 10.0,
+          "deep_bytes": 17256,
+          "bytes_per_entry": 218.43037974683546,
+          "bytes_note": null
+        },
+        "history_identities": {
+          "final": 80,
+          "budget": 64,
+          "within_budget": false,
+          "growth_per_1000_frames": 9.999999999999996,
+          "growth_per_1000_frames_second_half": 9.999999999999998,
+          "deep_bytes": 704399,
+          "bytes_per_entry": 8804.9875,
+          "bytes_note": null
+        },
+        "groups": {
+          "final": 80,
+          "budget": 64,
+          "within_budget": false,
+          "growth_per_1000_frames": 9.999999999999996,
+          "growth_per_1000_frames_second_half": 9.999999999999998,
+          "deep_bytes": 28328,
+          "bytes_per_entry": 354.1,
+          "bytes_note": null
+        },
+        "group_members": {
+          "final": 80,
+          "budget": 64,
+          "within_budget": false,
+          "growth_per_1000_frames": 9.999999999999996,
+          "growth_per_1000_frames_second_half": 9.999999999999998,
+          "deep_bytes": null,
+          "bytes_per_entry": null,
+          "bytes_note": "dentro de groups"
+        },
+        "party_membership": {
+          "final": 80,
+          "budget": 64,
+          "within_budget": false,
+          "growth_per_1000_frames": 9.999999999999996,
+          "growth_per_1000_frames_second_half": 9.999999999999998,
+          "deep_bytes": 6520,
+          "bytes_per_entry": 81.5,
+          "bytes_note": null
+        },
+        "gate_tracks": {
+          "final": 237,
+          "budget": 192,
+          "within_budget": false,
+          "growth_per_1000_frames": 29.663033286450997,
+          "growth_per_1000_frames_second_half": 29.66202090592335,
+          "deep_bytes": 63140,
+          "bytes_per_entry": 266.41350210970467,
+          "bytes_note": null
+        },
+        "linker_windows": {
+          "final": 80,
+          "budget": 64,
+          "within_budget": false,
+          "growth_per_1000_frames": 9.999999999999996,
+          "growth_per_1000_frames_second_half": 9.999999999999998,
+          "deep_bytes": 8855968,
+          "bytes_per_entry": 110699.6,
+          "bytes_note": null
+        },
+        "linker_aliases": {
+          "final": 80,
+          "budget": 64,
+          "within_budget": false,
+          "growth_per_1000_frames": 9.999999999999996,
+          "growth_per_1000_frames_second_half": 9.999999999999998,
+          "deep_bytes": 4504,
+          "bytes_per_entry": 56.3,
+          "bytes_note": null
+        },
+        "linker_pending": {
+          "final": 77,
+          "budget": 64,
+          "within_budget": false,
+          "growth_per_1000_frames": 9.663033286451006,
+          "growth_per_1000_frames_second_half": 9.662020905923344,
+          "deep_bytes": 138668,
+          "bytes_per_entry": 1800.8831168831168,
+          "bytes_note": null
+        },
+        "linker_pending_since": {
+          "final": 77,
+          "budget": 64,
+          "within_budget": false,
+          "growth_per_1000_frames": 9.663033286451006,
+          "growth_per_1000_frames_second_half": 9.662020905923344,
+          "deep_bytes": 8692,
+          "bytes_per_entry": 112.88311688311688,
+          "bytes_note": null
+        },
+        "flag_people": {
+          "final": 79,
+          "budget": 64,
+          "within_budget": false,
+          "growth_per_1000_frames": 9.999999999999996,
+          "growth_per_1000_frames_second_half": 10.0,
+          "deep_bytes": 37907,
+          "bytes_per_entry": 479.8354430379747,
+          "bytes_note": null
+        }
+      }
+    },
+    "com_aparencia_com_arquivo": {
+      "summary_file": "outputs\\r2-com-ap-com-arq\\summary.json",
+      "input_frames": 8000,
+      "events_total": 466,
+      "appearance_samples_final": 5484,
+      "archive_terminal_enabled": true,
+      "appearance": true,
+      "revision": "db60e0547e6c270bfd229a228df298fa434e5134",
+      "dirty": false,
+      "collections": {
+        "missing": {
+          "final": 2,
+          "budget": 64,
+          "within_budget": true,
+          "growth_per_1000_frames": 0.009259259259259396,
+          "growth_per_1000_frames_second_half": -1.190756939963861e-16,
+          "deep_bytes": 496,
+          "bytes_per_entry": 248.0,
+          "bytes_note": null
+        },
+        "contact_flagged": {
+          "final": 1,
+          "budget": 64,
+          "within_budget": true,
+          "growth_per_1000_frames": 0.009259259259259323,
+          "growth_per_1000_frames_second_half": -5.953784699819305e-17,
+          "deep_bytes": 328,
+          "bytes_per_entry": 328.0,
+          "bytes_note": null
+        },
+        "history_identities": {
+          "final": 1,
+          "budget": 64,
+          "within_budget": true,
+          "growth_per_1000_frames": 1.213285787129383e-16,
+          "growth_per_1000_frames_second_half": -5.953784699819305e-17,
+          "deep_bytes": 9171,
+          "bytes_per_entry": 9171.0,
+          "bytes_note": null
+        },
+        "groups": {
+          "final": 18,
+          "budget": 64,
+          "within_budget": true,
+          "growth_per_1000_frames": 1.8125879043600561,
+          "growth_per_1000_frames_second_half": 1.6986062717770032,
+          "deep_bytes": 7064,
+          "bytes_per_entry": 392.44444444444446,
+          "bytes_note": null
+        },
+        "group_members": {
+          "final": 18,
+          "budget": 64,
+          "within_budget": true,
+          "growth_per_1000_frames": 1.8125879043600561,
+          "growth_per_1000_frames_second_half": 1.6986062717770032,
+          "deep_bytes": null,
+          "bytes_per_entry": null,
+          "bytes_note": "dentro de groups"
+        },
+        "party_membership": {
+          "final": 18,
+          "budget": 64,
+          "within_budget": true,
+          "growth_per_1000_frames": 1.8125879043600561,
+          "growth_per_1000_frames_second_half": 1.6986062717770032,
+          "deep_bytes": 2120,
+          "bytes_per_entry": 117.77777777777777,
+          "bytes_note": null
+        },
+        "gate_tracks": {
+          "final": 8,
+          "budget": 192,
+          "within_budget": true,
+          "growth_per_1000_frames": 0.06997187060478291,
+          "growth_per_1000_frames_second_half": -0.020905923344947865,
+          "deep_bytes": 2224,
+          "bytes_per_entry": 278.0,
+          "bytes_note": null
+        },
+        "linker_windows": {
+          "final": 80,
+          "budget": 64,
+          "within_budget": false,
+          "growth_per_1000_frames": 9.999999999999996,
+          "growth_per_1000_frames_second_half": 9.999999999999998,
+          "deep_bytes": 8855968,
+          "bytes_per_entry": 110699.6,
+          "bytes_note": null
+        },
+        "linker_aliases": {
+          "final": 80,
+          "budget": 64,
+          "within_budget": false,
+          "growth_per_1000_frames": 9.999999999999996,
+          "growth_per_1000_frames_second_half": 9.999999999999998,
+          "deep_bytes": 4504,
+          "bytes_per_entry": 56.3,
+          "bytes_note": null
+        },
+        "linker_pending": {
+          "final": 77,
+          "budget": 64,
+          "within_budget": false,
+          "growth_per_1000_frames": 9.663033286451006,
+          "growth_per_1000_frames_second_half": 9.662020905923344,
+          "deep_bytes": 138668,
+          "bytes_per_entry": 1800.8831168831168,
+          "bytes_note": null
+        },
+        "linker_pending_since": {
+          "final": 77,
+          "budget": 64,
+          "within_budget": false,
+          "growth_per_1000_frames": 9.663033286451006,
+          "growth_per_1000_frames_second_half": 9.662020905923344,
+          "deep_bytes": 8692,
+          "bytes_per_entry": 112.88311688311688,
+          "bytes_note": null
+        },
+        "flag_people": {
+          "final": 79,
+          "budget": 64,
+          "within_budget": false,
+          "growth_per_1000_frames": 9.999999999999996,
+          "growth_per_1000_frames_second_half": 10.0,
+          "deep_bytes": 37907,
+          "bytes_per_entry": 479.8354430379747,
+          "bytes_note": null
+        }
+      }
+    }
+  },
+  "limits": [
+    "uma seed e um run por caso; sem validade estatística de população",
+    "aparência sintética não mede o histograma de vídeo real, só o tamanho do estado",
+    "bytes são do heap Python medido por getsizeof, não RSS",
+    "nenhuma política foi alterada; o relatório só mede",
+    "sem --appearance, os pendentes reaproveitam um único objeto Appearance do gerador original; os bytes por entrada de linker_pending dessas colunas excluem a assinatura. Com --appearance cada observação aloca objetos novos"
+  ]
+}

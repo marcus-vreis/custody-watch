@@ -13,7 +13,7 @@ import sys
 import threading
 import time
 import tracemalloc
-from dataclasses import asdict
+from dataclasses import asdict, is_dataclass, replace
 from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
@@ -28,6 +28,7 @@ from custody_watch.journal_reader import iter_journal
 from custody_watch.lifecycle_probe import lifecycle_smoke
 from custody_watch.orchestrator import LiveSession
 from custody_watch.painel import Painel, estado
+from custody_watch.reid import SIGNATURE_SIZE, Appearance
 from custody_watch.resource_probe import memory_snapshot
 from custody_watch.session_probe import RETENTION, SessionProbe, synthetic_frames
 from custody_watch.terminal_bag_archive import TerminalBagArchive
@@ -96,6 +97,12 @@ def _parse_args():
     parser.add_argument("--max-rss-mib", type=positive, help="orçamento opt-in deste host")
     parser.add_argument("--max-feed-ms", type=positive, help="teto opt-in do máximo feed observado")
     parser.add_argument("--profile-memory", action="store_true")
+    parser.add_argument(
+        "--appearance",
+        action="store_true",
+        help="tracks de pessoa carregam assinatura sintética de aparência (sem imagem real); "
+        "só mede o custo do estado de re-ID, não muda política",
+    )
     parser.add_argument(
         "--archive-terminal-bags",
         action="store_true",
@@ -180,6 +187,7 @@ def _metadata(args, config, budgets):
         "command": _public_command(sys.argv),
         "environment": _environment(),
         "seed": args.seed,
+        "appearance": args.appearance,
         "step_s": 0.2,
         "cycle_frames": 100,
         "config": asdict(config),
@@ -195,6 +203,47 @@ def _metadata(args, config, budgets):
         "probe_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "source_sha256": _source_hashes(Path(__file__).resolve().parents[1]),
     }
+
+
+# --- aparência sintética -----------------------------------------------------------
+
+_APPEARANCE_STREAM = 0xA99  # separa o RNG da aparência do RNG de movimento (prefixos intactos)
+_APPEARANCE_ALPHA = 0.15  # Dirichlet esparso: pessoas distintas ficam quase ortogonais
+_APPEARANCE_JITTER = 0.05
+
+
+def with_appearance(frames, seed):
+    """Dá assinatura sintética aos tracks de pessoa que não têm uma.
+
+    Determinística por (seed, id do track, ordem das observações do track): cada pessoa
+    ganha uma base Dirichlet e cada quadro um ruído multiplicativo pequeno, de modo que
+    o cosseno dentro do track fica perto de 1 e entre pessoas fica baixo. Cada quadro
+    recebe objetos novos (tupla e floats), como `describe` faria; não há imagem real.
+    Não toca no RNG de `synthetic_frames`: movimento, ids e quadros são idênticos.
+    """
+    streams = {}
+    for frame in frames:
+        tracked = []
+        for det in frame.tracked:
+            if det.cls == "person" and det.appearance is None:
+                if det.track_id not in streams:
+                    rng = np.random.default_rng([seed, _APPEARANCE_STREAM, det.track_id])
+                    streams[det.track_id] = (
+                        rng,
+                        rng.dirichlet(np.full(SIGNATURE_SIZE, _APPEARANCE_ALPHA)),
+                    )
+                rng, base = streams[det.track_id]
+                noisy = np.abs(
+                    base * (1.0 + _APPEARANCE_JITTER * rng.standard_normal(SIGNATURE_SIZE))
+                )
+                det = replace(det, appearance=Appearance(tuple(noisy.tolist())))
+            elif det.appearance is not None:
+                # Objetos novos por observação, como `describe`: sem isso o soak
+                # reaproveitaria uma única assinatura e subestimaria os bytes por entrada.
+                copy = Appearance(tuple(np.asarray(det.appearance.signature).tolist()))
+                det = replace(det, appearance=copy)
+            tracked.append(det)
+        yield replace(frame, tracked=tuple(tracked))
 
 
 # --- coleta ------------------------------------------------------------------------
@@ -283,7 +332,10 @@ class _Collector:
     def loop(self):
         args = self.args
         frame = None
-        for frame in synthetic_frames(None if args.wall_seconds else args.frames, seed=args.seed):
+        frames = synthetic_frames(None if args.wall_seconds else args.frames, seed=args.seed)
+        if args.appearance:
+            frames = with_appearance(frames, args.seed)
+        for frame in frames:
             self.step(frame)
             if args.wall_seconds and time.perf_counter() - self.started >= args.wall_seconds:
                 break
@@ -338,6 +390,85 @@ def _collect(args, collector, writer):
     finally:
         session.events._sink = original_sink
         writer.close()
+
+
+# --- bytes por entrada -------------------------------------------------------------
+
+
+def deep_sizeof(root):
+    """Bytes de `root` e de tudo que ele alcança, cada objeto uma vez (por id).
+
+    Soma `sys.getsizeof` de contêineres (dict, list, tuple, set), instâncias de
+    dataclass (objeto, `__dict__` ou `__slots__`) e escalares (float, int, str, enum).
+    Não inclui o overhead do alocador nem fragmentação, e não mede memória nativa.
+    """
+    seen = set()
+    total = 0
+    stack = [root]
+    while stack:
+        obj = stack.pop()
+        if id(obj) in seen:
+            continue
+        seen.add(id(obj))
+        total += sys.getsizeof(obj)
+        stack.extend(_referents(obj))
+    return total
+
+
+def _referents(obj):
+    """Objetos que `obj` mantém vivos, só dos tipos que o estado da sessão usa."""
+    if isinstance(obj, dict):
+        return [*obj.keys(), *obj.values()]
+    if isinstance(obj, (list, tuple, set, frozenset)):
+        return list(obj)
+    if is_dataclass(obj) and not isinstance(obj, type):
+        found = list(getattr(obj, "__dict__", {}).values())
+        slots = (s for cls in type(obj).__mro__ for s in getattr(cls, "__slots__", ()))
+        return found + [getattr(obj, s) for s in slots if hasattr(obj, s)]
+    return []
+
+
+def _measured_collections(state):
+    """Coleções medidas em bytes: nome do `counts` para (objeto, tamanho lógico)."""
+    parties = state.parties._parties
+    return {
+        "missing": state.missing,
+        "contact_flagged": state.contact_flagged,
+        "history_identities": state.history,
+        "groups": parties,
+        "party_membership": state.parties._party_of,
+        "gate_tracks": state.gate._last,
+        "linker_windows": state.linker._windows,
+        "linker_aliases": state.linker._canonical,
+        "linker_pending": state.linker._pending,
+        "linker_pending_since": state.linker._pending_since,
+        "flag_people": state.flags._by_person,
+    }
+
+
+def collection_bytes(session):
+    """Tamanho profundo por coleção na RAM, no instante da chamada.
+
+    `group_members` fica dentro de `groups` (os membros são atributos do grupo), por
+    isso não tem linha própria. Cada coleção é medida isolada: objetos compartilhados
+    entre coleções contam em cada uma.
+    """
+    with session._trava:
+        state = session._s
+        out = {}
+        for name, obj in _measured_collections(state).items():
+            entries = len(obj)
+            deep = deep_sizeof(obj)
+            out[name] = {
+                "entries": entries,
+                "deep_bytes": deep,
+                "bytes_per_entry": deep / entries if entries else None,
+            }
+        out["_method"] = (
+            "sys.getsizeof recursivo por id (contêineres, dataclasses, floats, tuplas) "
+            "no fim da sessão; sem overhead do alocador; group_members está dentro de groups"
+        )
+        return out
 
 
 # --- veredito ----------------------------------------------------------------------
@@ -435,6 +566,7 @@ def main():
         "frames": last["frames"],
         "last_snapshot": last,
         "archived_terminal": session._s.registry.archived_counts(),
+        "collection_bytes": collection_bytes(session),
         "exceeded": sorted(exceeded),
         "journal_records": journal_records,
         "faults": faults,
