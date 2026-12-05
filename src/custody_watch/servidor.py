@@ -286,6 +286,9 @@ class _Atendente(BaseHTTPRequestHandler):
     do_PUT = do_PATCH = do_DELETE = _metodo_sem_rota
 
     def do_GET(self) -> None:
+        # GET com corpo é raro, mas a conexão fecha depois da resposta: corpo
+        # não lido vira RST no Windows e a resposta já enviada se perde.
+        self._descarta_corpo()
         rota = urlsplit(self.path).path
         painel = self.server.painel
         if rota == "/":
