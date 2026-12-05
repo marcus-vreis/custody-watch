@@ -126,6 +126,35 @@ def uniform_scale_warning(person_heights: Sequence[float]) -> str | None:
     )
 
 
+def _parse_pair_field(path: Path, index: int, sample: dict, field: str) -> tuple[float, ...]:
+    label = f"{path}: correspondences[{index}].{field}"
+    coordinates = sample.get(field)
+    if not isinstance(coordinates, list) or len(coordinates) != 2:
+        raise ValueError(f"{label}: esperado par de coordenadas")
+    try:
+        finite = all(type(v) in (int, float) and math.isfinite(v) for v in coordinates)
+    except OverflowError:
+        finite = False
+    if not finite:
+        raise ValueError(f"{label}: coordenadas devem ser números finitos")
+    return tuple(float(v) for v in coordinates)
+
+
+def _parse_correspondences(path: Path, correspondencias: object) -> tuple[list, list]:
+    if not isinstance(correspondencias, list):
+        raise ValueError(f"{path}: correspondences deve ser lista de pontos medidos")
+    if len(correspondencias) < 4:
+        raise ValueError(f"{path}: homografia exige ao menos 4 correspondências")
+
+    pixels, mundo = [], []
+    for index, sample in enumerate(correspondencias):
+        if not isinstance(sample, dict):
+            raise ValueError(f"{path}: correspondences[{index}] deve ser objeto JSON")
+        pixels.append(_parse_pair_field(path, index, sample, "pixel"))
+        mundo.append(Point(*_parse_pair_field(path, index, sample, "world")))
+    return pixels, mundo
+
+
 def load_calibration(path: Path | str) -> Calibration:
     # O caminho vem da linha de comando. Resolver antes de abrir tira o
     # relativo e o `..` do meio, e a checagem de arquivo comum transforma
@@ -153,31 +182,7 @@ def load_calibration(path: Path | str) -> Calibration:
             f"porque daqui a seis meses ninguém lembra"
         )
 
-    correspondencias = data.get("correspondences", [])
-    if not isinstance(correspondencias, list):
-        raise ValueError(f"{path}: correspondences deve ser lista de pontos medidos")
-    if len(correspondencias) < 4:
-        raise ValueError(f"{path}: homografia exige ao menos 4 correspondências")
-
-    pixels, mundo = [], []
-    for index, sample in enumerate(correspondencias):
-        if not isinstance(sample, dict):
-            raise ValueError(f"{path}: correspondences[{index}] deve ser objeto JSON")
-        pair = {}
-        for field in ("pixel", "world"):
-            label = f"{path}: correspondences[{index}].{field}"
-            coordinates = sample.get(field)
-            if not isinstance(coordinates, list) or len(coordinates) != 2:
-                raise ValueError(f"{label}: esperado par de coordenadas")
-            try:
-                finite = all(type(v) in (int, float) and math.isfinite(v) for v in coordinates)
-            except OverflowError:
-                finite = False
-            if not finite:
-                raise ValueError(f"{label}: coordenadas devem ser números finitos")
-            pair[field] = tuple(float(v) for v in coordinates)
-        pixels.append(pair["pixel"])
-        mundo.append(Point(*pair["world"]))
+    pixels, mundo = _parse_correspondences(path, data.get("correspondences", []))
 
     plane = GroundPlane.from_correspondences(pixels, [(p.x, p.y) for p in mundo])
     erros = reprojection_errors(plane, pixels, mundo)

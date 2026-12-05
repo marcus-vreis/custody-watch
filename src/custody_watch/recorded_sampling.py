@@ -45,27 +45,43 @@ class SamplingPolicy:
         return f"burst:{self.burst_len}:{self.start_prob:g}:{self.seed}"
 
 
+def _parse_uniform(args: list[str]) -> SamplingPolicy:
+    step = int(args[0])
+    if step < 1:
+        raise ValueError("passo deve ser >= 1")
+    return SamplingPolicy("uniform", step=step)
+
+
+def _parse_window(args: list[str]) -> SamplingPolicy:
+    start, end = float(args[0]), float(args[1])
+    if not 0.0 <= start < end:
+        raise ValueError("janela exige 0 <= ini < fim")
+    return SamplingPolicy("window", start_s=start, end_s=end)
+
+
+def _parse_burst(args: list[str]) -> SamplingPolicy:
+    length, prob, seed = int(args[0]), float(args[1]), int(args[2])
+    if length < 1 or not 0.0 <= prob <= 1.0:
+        raise ValueError("rajada exige LEN >= 1 e 0 <= PROB <= 1")
+    return SamplingPolicy("burst", burst_len=length, start_prob=prob, seed=seed)
+
+
+_POLICY_PARSERS = {
+    "uniform": (1, _parse_uniform),
+    "window": (2, _parse_window),
+    "burst": (3, _parse_burst),
+}
+
+
 def parse_policy(text: str) -> SamplingPolicy:
     """`full`, `uniform:N`, `window:INI:FIM` (s) ou `burst:LEN:PROB:SEED`."""
     kind, *args = text.split(":")
     try:
         if kind == "full" and not args:
             return SamplingPolicy("full")
-        if kind == "uniform" and len(args) == 1:
-            step = int(args[0])
-            if step < 1:
-                raise ValueError("passo deve ser >= 1")
-            return SamplingPolicy("uniform", step=step)
-        if kind == "window" and len(args) == 2:
-            start, end = float(args[0]), float(args[1])
-            if not 0.0 <= start < end:
-                raise ValueError("janela exige 0 <= ini < fim")
-            return SamplingPolicy("window", start_s=start, end_s=end)
-        if kind == "burst" and len(args) == 3:
-            length, prob, seed = int(args[0]), float(args[1]), int(args[2])
-            if length < 1 or not 0.0 <= prob <= 1.0:
-                raise ValueError("rajada exige LEN >= 1 e 0 <= PROB <= 1")
-            return SamplingPolicy("burst", burst_len=length, start_prob=prob, seed=seed)
+        arity, parser = _POLICY_PARSERS.get(kind, (None, None))
+        if parser is not None and len(args) == arity:
+            return parser(args)
     except ValueError as error:
         raise ValueError(f"política inválida {text!r}: {error}") from error
     raise ValueError(
