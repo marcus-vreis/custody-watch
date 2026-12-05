@@ -226,7 +226,8 @@ def test_log_json_emite_inicio_e_fim_no_stderr_so_com_numeros(
 
     lines = [json.loads(x) for x in capsys.readouterr().err.splitlines() if x.startswith("{")]
     assert [x["evento"] for x in lines] == ["inicio", "fim"]
-    assert lines[0]["ao_vivo"] is False and lines[0]["reconexao"] is False
+    assert lines[0]["ao_vivo"] is False
+    assert lines[0]["reconexao"] is False
     assert "synthetic" not in json.dumps(lines)
 
 

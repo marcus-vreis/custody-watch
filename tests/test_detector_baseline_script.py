@@ -71,7 +71,8 @@ def test_dataset_ausente_retorna_1_e_orienta_o_download(tmp_path, monkeypatch, c
     assert baseline.main() == 1
 
     err = capsys.readouterr().err
-    assert "dataset ausente" in err and "download_caviar.py" in err
+    assert "dataset ausente" in err
+    assert "download_caviar.py" in err
 
 
 def test_recall_por_classe_so_conta_iou_e_classe_certos_e_ignora_quadro_sem_anotacao(

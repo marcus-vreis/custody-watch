@@ -270,8 +270,10 @@ def test_journal_fechado_antes_do_primeiro_quadro_falha_sem_criar_sessao(tmp_pat
     recovery.run()
     status = recovery.snapshot()
     assert (status["state"], status["reason"]) == ("failed", "journal_failed")
-    assert sessions == [] and detectors == []
-    assert len(calls) == 1 and calls[0].released
+    assert sessions == []
+    assert detectors == []
+    assert len(calls) == 1
+    assert calls[0].released
 
 
 def test_parada_com_leitura_travada_arquiva_user_stop_mas_falha_o_cleanup(tmp_path):

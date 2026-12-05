@@ -85,7 +85,8 @@ def test_bagagem_nunca_recebe_aparencia_mesmo_com_imagem(root):
     tracked = _by_track(dict(load_clip(root, SCENARIO, with_appearance=True))[0.0])
 
     bag = tracked[4 + BAG_ID_OFFSET]
-    assert bag.cls == "suitcase" and bag.appearance is None
+    assert bag.cls == "suitcase"
+    assert bag.appearance is None
 
 
 @pytest.mark.parametrize(

@@ -31,6 +31,10 @@ def frames(count, step=0.5):
     return [(i * step, IMAGE) for i in range(count)]
 
 
+def sem_deteccao(_image):
+    return []
+
+
 def sessao():
     return LiveSession(PLANO, Config())
 
@@ -97,9 +101,9 @@ def test_fonte_live_sem_capture_time_e_recusada_antes_de_consumir_quadros():
         consumed.append(1)
         yield 0.0, IMAGE
 
-    health = SourceHealth("live")
+    health, quadros, session, painel = SourceHealth("live"), source(), sessao(), Painel()
     with pytest.raises(ValueError, match="capture_time"):
-        processa(source(), lambda _i: [], sessao(), Painel(), source_health=health)
+        processa(quadros, sem_deteccao, session, painel, source_health=health)
     assert consumed == []
     assert health.snapshot()["received_frames"] == 0
 
@@ -110,7 +114,7 @@ def test_arquivo_conclui_com_end_of_file_e_publica_escopo_e_callback():
 
     processa(
         frames(3),
-        lambda _i: [],
+        sem_deteccao,
         sessao(),
         painel,
         source_health=health,
@@ -125,7 +129,8 @@ def test_arquivo_conclui_com_end_of_file_e_publica_escopo_e_callback():
     assert len(calls) == 3
     estado = painel.estado()
     assert (estado["session_id"], estado["segment_id"], estado["quadros"]) == ("s1", "g1", 3)
-    assert painel.jpeg("g1") is not None and painel.jpeg("outro") is None
+    assert painel.jpeg("g1") is not None
+    assert painel.jpeg("outro") is None
 
 
 def test_fonte_live_usa_capture_time_do_leitor_para_medir_atraso_de_processamento():
@@ -148,25 +153,26 @@ def test_fonte_live_usa_capture_time_do_leitor_para_medir_atraso_de_processament
 
 
 def test_excecao_do_detector_marca_processing_exception_e_repropaga():
-    health = SourceHealth("file")
+    health, quadros, session, painel = SourceHealth("file"), frames(2), sessao(), Painel()
 
     def detect(_image):
         raise RuntimeError("falha")
 
     with pytest.raises(RuntimeError, match="falha"):
-        processa(frames(2), detect, sessao(), Painel(), source_health=health)
+        processa(quadros, detect, session, painel, source_health=health)
     assert state_reason(health) == (INTERRUPTED, "processing_exception")
 
 
 def test_ctrl_c_no_laco_marca_user_stop_e_repropaga():
-    health = SourceHealth("file")
+    health, session, painel = SourceHealth("file"), sessao(), Painel()
 
     def source():
         yield 0.0, IMAGE
         raise KeyboardInterrupt
 
+    quadros = source()
     with pytest.raises(KeyboardInterrupt):
-        processa(source(), lambda _i: [], sessao(), Painel(), source_health=health)
+        processa(quadros, sem_deteccao, session, painel, source_health=health)
     assert state_reason(health) == (STOPPED, USER_STOP)
 
 
@@ -176,16 +182,16 @@ def test_lacuna_so_sobe_quando_pedido_e_marca_source_stale_nos_dois_casos():
         raise CaptureGap(1.0, 2.0)
 
     quiet = SourceHealth("file")
-    processa(source(), lambda _i: [], sessao(), Painel(), source_health=quiet)
+    processa(source(), sem_deteccao, sessao(), Painel(), source_health=quiet)
     assert state_reason(quiet) == (INTERRUPTED, STALE)
 
-    loud = SourceHealth("file")
+    loud, quadros, session, painel = SourceHealth("file"), source(), sessao(), Painel()
     with pytest.raises(CaptureGap) as gap:
         processa(
-            source(),
-            lambda _i: [],
-            sessao(),
-            Painel(),
+            quadros,
+            sem_deteccao,
+            session,
+            painel,
             source_health=loud,
             propagate_capture_gap=True,
         )
@@ -199,10 +205,11 @@ def test_lacuna_sem_source_health_e_engolida_ou_propagada_conforme_o_pedido():
         raise CaptureGap(1.0)
 
     session = sessao()
-    processa(source(), lambda _i: [], session, Painel())
+    processa(source(), sem_deteccao, session, Painel())
     assert session.frames == 1
+    quadros, outra, painel = source(), sessao(), Painel()
     with pytest.raises(CaptureGap):
-        processa(source(), lambda _i: [], sessao(), Painel(), propagate_capture_gap=True)
+        processa(quadros, sem_deteccao, outra, painel, propagate_capture_gap=True)
 
 
 def test_parar_no_meio_encerra_como_user_stop_e_nao_como_completed():
@@ -211,7 +218,7 @@ def test_parar_no_meio_encerra_como_user_stop_e_nao_como_completed():
 
     processa(
         frames(5),
-        lambda _i: [],
+        sem_deteccao,
         session,
         Painel(),
         parar=parar,
@@ -225,14 +232,15 @@ def test_parar_no_meio_encerra_como_user_stop_e_nao_como_completed():
 
 def test_sem_source_health_o_laco_roda_e_a_excecao_do_detector_sobe_crua():
     session = sessao()
-    processa(frames(2), lambda _i: [], session, Painel())
+    processa(frames(2), sem_deteccao, session, Painel())
     assert session.frames == 2
 
     def detect(_image):
         raise RuntimeError("sem saude")
 
+    quadros, outra, painel = frames(1), sessao(), Painel()
     with pytest.raises(RuntimeError, match="sem saude"):
-        processa(frames(1), detect, sessao(), Painel())
+        processa(quadros, detect, outra, painel)
 
 
 def test_escala_uniforme_com_alturas_parecidas_nao_gera_aviso():
@@ -327,7 +335,8 @@ def test_fabrica_abre_na_thread_leitora_e_camera_libera_ao_fim():
 
     assert opened == ["camera"]
     assert len(got) + camera.perdidos == 2
-    assert camera.wait_closed(2) and stepped.released
+    assert camera.wait_closed(2)
+    assert stepped.released
     assert not camera.permanent_error
 
 
@@ -415,7 +424,8 @@ def test_close_com_captura_ja_aberta_libera_sem_ler():
     camera.close()
 
     assert camera.wait_closed(2)
-    assert stepped.released and stepped.reads == 0
+    assert stepped.released
+    assert stepped.reads == 0
 
 
 def test_wait_closed_sem_thread_iniciada_expira_com_falso():
@@ -454,10 +464,13 @@ def test_lacuna_maior_que_o_prazo_sobe_capture_gap_com_inicio_e_fim_e_nao_entreg
     camera = CameraAoVivo(stepped, relogio=lambda: next(times), source_health=health)
     seen = []
 
-    with pytest.raises(CaptureGap) as gap:
+    def consume():
         for item in camera:
             seen.append(item)
             stepped.go.set()
+
+    with pytest.raises(CaptureGap) as gap:
+        consume()
 
     assert (gap.value.start_s, gap.value.end_s) == (100.0, 200.0)
     assert len(seen) == 1
@@ -492,8 +505,9 @@ def test_fonte_stale_antes_do_primeiro_quadro_estima_inicio_pelo_relogio():
     camera = CameraAoVivo(stepped, relogio=lambda: 50.0, source_health=health)
     clock.t = 100.0
 
+    iterator = iter(camera)
     with pytest.raises(CaptureGap) as gap:
-        next(iter(camera))
+        next(iterator)
     stepped.go.set()
 
     assert gap.value.start_s == pytest.approx(45.0)
