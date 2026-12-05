@@ -375,43 +375,54 @@ class CameraAoVivo:
                 raise ValueError("nenhum quadro capturado")
             return self._origin + media_t
 
+    def _tem_novo(self, entregue: int) -> bool:
+        return self._ultimo is not None and self._ultimo[0] > entregue
+
+    def _pronto(self, entregue: int) -> bool:
+        return (
+            self._acabou
+            or self._stopping()
+            or self._tem_novo(entregue)
+            or (self._source_health is not None and self._read_ended)
+        )
+
+    def _espera_pronto(self, entregue: int) -> None:
+        """Chamado com `_cond` adquirido; sobe `CaptureGap` se a fonte envelhecer na espera."""
+        while not self._pronto(entregue):
+            self._cond.wait(self.ESPERA_S)
+            if (
+                self._source_health is not None
+                and not self._stopping()
+                and self._source_health.snapshot()["state"] == "stale"
+            ):
+                start = self._last_received_at
+                if start is None:
+                    start = self._relogio() - self._source_health.stale_after_s
+                raise CaptureGap(start)
+
+    def _proximo(self, entregue: int) -> tuple[int, float, np.ndarray] | None:
+        """O quadro mais novo depois de `entregue`, ou None quando a iteração termina."""
+        with self._cond:
+            self._espera_pronto(entregue)
+            if self._stopping():
+                if self._source_health is not None:
+                    self._source_health.finish("stopped", "user_stop")
+                return None
+            if self._gap is not None:
+                raise self._gap
+            if not self._tem_novo(entregue):
+                return None
+            return self._ultimo
+
     def __iter__(self) -> Iterator[tuple[float, np.ndarray]]:
         self._start()
         entregue = -1
 
-        def novo() -> bool:
-            return self._ultimo is not None and self._ultimo[0] > entregue
-
-        def pronto() -> bool:
-            return (
-                self._acabou
-                or self._stopping()
-                or novo()
-                or (self._source_health is not None and self._read_ended)
-            )
-
         while True:
-            with self._cond:
-                while not pronto():
-                    self._cond.wait(self.ESPERA_S)
-                    if (
-                        self._source_health is not None
-                        and not self._stopping()
-                        and self._source_health.snapshot()["state"] == "stale"
-                    ):
-                        start = self._last_received_at
-                        if start is None:
-                            start = self._relogio() - self._source_health.stale_after_s
-                        raise CaptureGap(start)
-                if self._stopping():
-                    if self._source_health is not None:
-                        self._source_health.finish("stopped", "user_stop")
-                    return
-                if self._gap is not None:
-                    raise self._gap
-                if not novo():
-                    return
-                indice, t, imagem = self._ultimo
+            proximo = self._proximo(entregue)
+            if proximo is None:
+                return
+            indice, t, imagem = proximo
 
             perdidos = indice - entregue - 1
             self.perdidos += perdidos
