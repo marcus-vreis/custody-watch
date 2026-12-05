@@ -2,7 +2,8 @@
 
 Também guarda aliases ociosos de custódias ainda abertas (#30): saem da RAM do
 registro, continuam resolvendo a mesma bagagem e viram tombstone junto com ela.
-E grupos ociosos (#192), que voltam à RAM quando um membro reaparece.
+E grupos ociosos (#192), que voltam à RAM quando um membro reaparece, e a
+última observação do portão e a janela de re-ID sem aparência de track ocioso.
 """
 
 from __future__ import annotations
@@ -14,13 +15,18 @@ from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from dataclasses import asdict
 from pathlib import Path
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from .types import TERMINAL_BAG_STATES, Bag, BagState, Bond, Observation, Party, Point
 
-SCHEMA_VERSION = 4
+if TYPE_CHECKING:
+    from .reid import TrackWindow
+
+SCHEMA_VERSION = 5
 """1: snapshots e tombstones; 2: aliases ociosos (#30); 3: grupos ociosos (#192);
-4: última observação de track ocioso no portão de plausibilidade (#192)."""
+4: última observação de track ocioso no portão de plausibilidade (#192);
+5: janela de re-ID sem amostra de aparência de track ocioso (#192)."""
 
 
 class TerminalArchiveUnavailable(OSError):
@@ -46,6 +52,11 @@ class TerminalBagArchive:
     `idle_gate` guarda a última observação aceita (classe, posição no chão e
     instante) de track sem uso além da mesma janela; volta ao portão de
     plausibilidade na próxima observação daquele track.
+
+    `idle_reid` guarda, de track sem uso além da mesma janela e **sem amostra
+    de aparência**, a janela do religador: instantes de início e fim, última
+    posição no chão e ordem de criação. Assinatura de aparência nunca entra
+    aqui: `spill_reid_windows` recusa janela com amostra (PRIVACY.md).
     """
 
     def __init__(self, path: Path | str) -> None:
@@ -67,6 +78,7 @@ class TerminalBagArchive:
                 "party_id TEXT NOT NULL REFERENCES idle_parties(party_id));"
                 "CREATE INDEX idle_party_members_party ON idle_party_members(party_id);"
                 "CREATE TABLE idle_gate (track_id TEXT PRIMARY KEY, payload TEXT NOT NULL);"
+                "CREATE TABLE idle_reid (track_id TEXT PRIMARY KEY, payload TEXT NOT NULL);"
                 "CREATE TABLE metadata (namespace TEXT NOT NULL);"
                 f"PRAGMA user_version={SCHEMA_VERSION};"
             )
@@ -213,6 +225,55 @@ class TerminalBagArchive:
                 "DELETE FROM idle_gate WHERE track_id=?", (str(track_id),)
             ).rowcount:
                 raise ValueError("observação ociosa ausente do arquivo")
+
+    def spill_reid_windows(self, windows: list[TrackWindow]) -> None:
+        """Guarda janelas de re-ID ociosas sem amostra, numa transação só."""
+        if any(w.samples for w in windows):
+            raise ValueError("assinatura de aparência não vai para o arquivo")
+        with self._connection() as connection:
+            connection.executemany(
+                "INSERT INTO idle_reid VALUES (?, ?)",
+                [
+                    (
+                        str(w.track_id),
+                        json.dumps(
+                            {
+                                "first_t": w.first_t,
+                                "last_t": w.last_t,
+                                "x": w.last_position.x,
+                                "y": w.last_position.y,
+                                "seq": w.seq,
+                            },
+                            allow_nan=False,
+                        ),
+                    )
+                    for w in windows
+                ],
+            )
+
+    def idle_reid_window(self, track_id: int) -> tuple[float, float, Point, int] | None:
+        """(início, fim, última posição, ordem) da janela guardada; só leitura."""
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT payload FROM idle_reid WHERE track_id=?", (str(track_id),)
+            ).fetchone()
+        if row is None:
+            return None
+        payload = json.loads(row[0])
+        return (
+            payload["first_t"],
+            payload["last_t"],
+            Point(payload["x"], payload["y"]),
+            int(payload["seq"]),
+        )
+
+    def unspill_reid_window(self, track_id: int) -> None:
+        """Esquece a janela guardada, que voltou à RAM do religador."""
+        with self._connection() as connection:
+            if not connection.execute(
+                "DELETE FROM idle_reid WHERE track_id=?", (str(track_id),)
+            ).rowcount:
+                raise ValueError("janela ociosa ausente do arquivo")
 
     def unspill_party(self, party_id: int) -> None:
         """Esquece o grupo ocioso, que voltou à RAM."""

@@ -228,7 +228,7 @@ def test_falha_ao_expirar_preserva_alias_na_ram(tmp_path, monkeypatch):
 def test_arquivo_registra_versao_nova_do_esquema(tmp_path):
     archive = TerminalBagArchive(tmp_path / "terminal.sqlite")
     with sqlite3.connect(archive.path) as conexao:
-        assert conexao.execute("PRAGMA user_version").fetchone() == (4,)
+        assert conexao.execute("PRAGMA user_version").fetchone() == (5,)
 
 
 def test_alias_expirado_religado_a_bagagem_arquivada_nao_quebra_arquivamento_posterior(tmp_path):

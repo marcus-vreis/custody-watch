@@ -20,7 +20,15 @@ from custody_watch.scenario_model import identity_plane
 from custody_watch.terminal_bag_archive import TerminalBagArchive
 from custody_watch.tracking import PlausibilityGate, TrackedDetection
 from custody_watch.types import Observation, Point
-from tests.sessoes_192 import CENAS, CICLOS, observavel, plano_sintetico, roda, sintetico
+from tests.sessoes_192 import (
+    CENAS,
+    CICLOS,
+    identidades,
+    observavel,
+    plano_sintetico,
+    roda,
+    sintetico,
+)
 
 
 def test_sem_arquivo_portao_cresce_como_antes():
@@ -81,7 +89,8 @@ def test_track_que_volta_longe_demais_tem_a_mesma_decisao(tmp_path, longe_m):
     _salto(base, longe_m)
     _salto(arquivada, longe_m)
     assert arquivada._s.gate.rejected == base._s.gate.rejected == int(longe_m > 2500)
-    assert arquivada._s.linker._windows.keys() == base._s.linker._windows.keys()
+    # Mesmas identidades no religador, na RAM ou no arquivo (#192).
+    assert identidades(arquivada) == identidades(base)
 
 
 def _chamada(archive):

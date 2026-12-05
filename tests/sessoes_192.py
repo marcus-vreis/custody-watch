@@ -8,6 +8,7 @@ restaurações, para que um teste prove que a cena exercita a volta do disco.
 
 from __future__ import annotations
 
+import sqlite3
 from dataclasses import asdict, replace
 from pathlib import Path
 
@@ -84,11 +85,17 @@ class ArquivoContado(TerminalBagArchive):
         super().__init__(path)
         self.grupos_restaurados = 0
         self.observacoes_restauradas = 0
+        self.janelas_restauradas = 0
 
     def idle_party_of(self, track_id):
         grupo = super().idle_party_of(track_id)
         self.grupos_restaurados += grupo is not None
         return grupo
+
+    def idle_reid_window(self, track_id):
+        janela = super().idle_reid_window(track_id)
+        self.janelas_restauradas += janela is not None
+        return janela
 
     def idle_observation(self, track_id):
         observacao = super().idle_observation(track_id)
@@ -136,12 +143,27 @@ def identidade_viva(sessao, janela):
     return janela[-1].t >= corte or s.t - janela[-1].t <= tolerancia
 
 
+def janelas_guardadas(sessao):
+    """Ids das janelas de re-ID que estão no arquivo, não na RAM."""
+    archive = sessao._s.registry._archive
+    if archive is None:
+        return set()
+    with sqlite3.connect(archive.path) as conexao:
+        return {int(t) for (t,) in conexao.execute("SELECT track_id FROM idle_reid")}
+
+
+def identidades(sessao):
+    """Toda identidade do religador, na RAM ou no arquivo."""
+    return set(sessao._s.linker._windows) | janelas_guardadas(sessao)
+
+
 def observavel(sessao):
     """Tudo que sai da sessão: eventos, fila, flags, grupos, identidades."""
     s = sessao._s
-    # Toda identidade da sessão, não só as que têm grupo na RAM.
-    pessoas = sorted(set(s.linker._windows) | set(s.flags.people()))
+    # Toda identidade da sessão, não só as que têm grupo ou janela na RAM.
+    pessoas = sorted(identidades(sessao) | set(s.flags.people()))
     return {
+        "identidades": sorted(identidades(sessao)),
         "eventos": [e.to_dict() for e in sessao.events],
         "fila": sessao.queue(),
         "flags": {p: s.flags.for_person(p) for p in sorted(s.flags.people())},
