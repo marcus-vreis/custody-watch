@@ -861,7 +861,7 @@ class _Session:
             return True
 
         palpite = self.palpite is not None and carrier is not None
-        if not perto and self.palpite is Ablation.NO_P3_WITHIN_RADIUS:
+        if self._ninguem_no_raio_sob_ablacao(perto):
             palpite = False  # ninguém no raio: nenhum candidato que o sistema reconheça
         if not perto and not palpite:
             # Bagagem que anda sozinha é mais provavelmente artefato de
@@ -886,6 +886,10 @@ class _Session:
         if flag is not None:
             self.flags.add(flag)
         return True
+
+    def _ninguem_no_raio_sob_ablacao(self, perto: bool) -> bool:
+        """Sob `NO_P3_WITHIN_RADIUS`, sem ninguém no raio não há palpite."""
+        return not perto and self.palpite is Ablation.NO_P3_WITHIN_RADIUS
 
     def _strong_owner_in_reach(
         self, bag: Bag, observation: Observation, people: list[Observation]
