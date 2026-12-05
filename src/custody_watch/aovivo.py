@@ -260,33 +260,16 @@ class CameraAoVivo:
         indice = 0
         reason = "read_failed"
         try:
-            if self._captura is None and not self._stopping():
-                self._captura = self._factory()
+            self._abre_captura()
             while not self._stopping():
                 ok, imagem = self._captura.read()
                 if not ok:
                     return
                 agora = self._relogio()
-                with self._cond:
-                    previous = self._last_received_at
-                    self._last_received_at = agora
-                    if (
-                        self._source_health is not None
-                        and previous is not None
-                        and agora - previous > self._source_health.stale_after_s
-                    ):
-                        self._gap = CaptureGap(previous, agora)
-                        self._cond.notify_all()
-                        reason = "source_stale"
-                        return
-                if self._origin is None:
-                    self._origin = agora
-                t = agora - self._origin
-                if self._source_health is not None:
-                    self._source_health.received(t, received_at=agora)
-                with self._cond:
-                    self._ultimo = (indice, t, imagem)
-                    self._cond.notify_all()
+                if self._registra_recepcao(agora):
+                    reason = "source_stale"
+                    return
+                self._publica_quadro(indice, agora, imagem)
                 indice += 1
         except PermanentSourceError:
             self.permanent_error = True
@@ -295,30 +278,65 @@ class CameraAoVivo:
             # Não publicar str(erro): backends podem incluir uma URL com senha.
             reason = "capture_exception"
         finally:
-            if self._source_health is not None:
-                self._source_health.finish(
-                    "stopped" if self._parar.is_set() else "interrupted",
-                    "user_stop"
-                    if self._parar.is_set()
-                    else self._close_reason
-                    if self._local_stop.is_set()
-                    else reason,
-                )
+            self._encerra_saude_da_leitura(reason)
             with self._cond:
                 self._read_ended = True
                 self._cond.notify_all()
-            try:
-                if self._captura is not None:
-                    self._captura.release()
-            except Exception:
-                self._release_ok = False
-                if self._source_health is not None and not self._parar.is_set():
-                    self._source_health.finish("interrupted", "capture_exception")
-            finally:
-                with self._cond:
-                    self._acabou = True
-                    self._cond.notify_all()
-                self.encerrada.set()
+            self._libera_captura()
+
+    def _abre_captura(self) -> None:
+        if self._captura is None and not self._stopping():
+            self._captura = self._factory()
+
+    def _registra_recepcao(self, agora: float) -> bool:
+        """Anota a recepção; verdadeiro quando o intervalo desde a anterior é uma lacuna."""
+        with self._cond:
+            previous = self._last_received_at
+            self._last_received_at = agora
+            if (
+                self._source_health is not None
+                and previous is not None
+                and agora - previous > self._source_health.stale_after_s
+            ):
+                self._gap = CaptureGap(previous, agora)
+                self._cond.notify_all()
+                return True
+        return False
+
+    def _publica_quadro(self, indice: int, agora: float, imagem: np.ndarray) -> None:
+        if self._origin is None:
+            self._origin = agora
+        t = agora - self._origin
+        if self._source_health is not None:
+            self._source_health.received(t, received_at=agora)
+        with self._cond:
+            self._ultimo = (indice, t, imagem)
+            self._cond.notify_all()
+
+    def _encerra_saude_da_leitura(self, reason: str) -> None:
+        if self._source_health is not None:
+            self._source_health.finish(
+                "stopped" if self._parar.is_set() else "interrupted",
+                "user_stop"
+                if self._parar.is_set()
+                else self._close_reason
+                if self._local_stop.is_set()
+                else reason,
+            )
+
+    def _libera_captura(self) -> None:
+        try:
+            if self._captura is not None:
+                self._captura.release()
+        except Exception:
+            self._release_ok = False
+            if self._source_health is not None and not self._parar.is_set():
+                self._source_health.finish("interrupted", "capture_exception")
+        finally:
+            with self._cond:
+                self._acabou = True
+                self._cond.notify_all()
+            self.encerrada.set()
 
     def _stopping(self) -> bool:
         return self._parar.is_set() or self._local_stop.is_set()
