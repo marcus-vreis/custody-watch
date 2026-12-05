@@ -237,6 +237,11 @@ def with_appearance(frames, seed):
                     base * (1.0 + _APPEARANCE_JITTER * rng.standard_normal(SIGNATURE_SIZE))
                 )
                 det = replace(det, appearance=Appearance(tuple(noisy.tolist())))
+            elif det.appearance is not None:
+                # Objetos novos por observação, como `describe`: sem isso o soak
+                # reaproveitaria uma única assinatura e subestimaria os bytes por entrada.
+                copy = Appearance(tuple(np.asarray(det.appearance.signature).tolist()))
+                det = replace(det, appearance=copy)
             tracked.append(det)
         yield replace(frame, tracked=tuple(tracked))
 

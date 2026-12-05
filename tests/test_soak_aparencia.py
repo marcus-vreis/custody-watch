@@ -70,6 +70,7 @@ def test_so_pessoa_recebe_assinatura_e_a_que_ja_existia_fica(soak):
                 assert len(det.appearance.signature) == SIGNATURE_SIZE
                 if det.track_id in originais:
                     assert det.appearance == originais[det.track_id]
+                    assert det.appearance is not originais[det.track_id]
             else:
                 assert det.appearance is None
 
