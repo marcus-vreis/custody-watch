@@ -178,28 +178,34 @@ def load_clip(
         jpegs = _load_jpeg_bytes(data_root / scenario / f"{scenario}_jpg.tar.gz")
 
     for number, boxes in _parse_frames(data_root / scenario / SCENARIOS[scenario]):
-        quadro = None
-        if with_appearance and number in jpegs:
-            quadro = cv2.imdecode(np.frombuffer(jpegs[number], np.uint8), cv2.IMREAD_COLOR)
-
-        tracked = []
-        for b in boxes:
-            aparencia = None
-            if quadro is not None and not b.is_bag:
-                x0, y0, x1, y1 = (int(round(v)) for v in b.bbox)
-                recorte = quadro[max(y0, 0) : max(y1, 0), max(x0, 0) : max(x1, 0)]
-                if recorte.size:
-                    aparencia = describe(recorte)
-
-            tracked.append(
-                TrackedDetection(
-                    track_id=b.track_id + (BAG_ID_OFFSET if b.is_bag else 0),
-                    cls="suitcase" if b.is_bag else "person",
-                    bbox=b.bbox,
-                    appearance=aparencia,
-                )
-            )
+        quadro = _decode_frame(jpegs, number, with_appearance)
+        tracked = [_clip_detection(b, quadro) for b in boxes]
         yield number / fps, tracked
+
+
+def _decode_frame(jpegs: dict[int, bytes], number: int, with_appearance: bool) -> np.ndarray | None:
+    """Imagem BGR do frame, ou `None` sem aparência, sem JPEG ou com JPEG corrompido."""
+    quadro = None
+    if with_appearance and number in jpegs:
+        quadro = cv2.imdecode(np.frombuffer(jpegs[number], np.uint8), cv2.IMREAD_COLOR)
+    return quadro
+
+
+def _clip_detection(b: AnnotatedBox, quadro: np.ndarray | None) -> TrackedDetection:
+    """A caixa anotada como o tracker a entregaria, com aparência só de pessoa."""
+    aparencia = None
+    if quadro is not None and not b.is_bag:
+        x0, y0, x1, y1 = (int(round(v)) for v in b.bbox)
+        recorte = quadro[max(y0, 0) : max(y1, 0), max(x0, 0) : max(x1, 0)]
+        if recorte.size:
+            aparencia = describe(recorte)
+
+    return TrackedDetection(
+        track_id=b.track_id + (BAG_ID_OFFSET if b.is_bag else 0),
+        cls="suitcase" if b.is_bag else "person",
+        bbox=b.bbox,
+        appearance=aparencia,
+    )
 
 
 def load_frames(
