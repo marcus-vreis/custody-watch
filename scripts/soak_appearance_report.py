@@ -114,6 +114,9 @@ def build_report(directories, *, command, generated_utc):
             "aparência sintética não mede o histograma de vídeo real, só o tamanho do estado",
             "bytes são do heap Python medido por getsizeof, não RSS",
             "nenhuma política foi alterada; o relatório só mede",
+            "sem --appearance, os pendentes reaproveitam um único objeto Appearance do gerador "
+            "original; os bytes por entrada de linker_pending dessas colunas excluem a "
+            "assinatura. Com --appearance cada observação aloca objetos novos",
         ],
     }
 
