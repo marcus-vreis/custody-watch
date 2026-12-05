@@ -14,6 +14,9 @@ from .event_journal import JournalWriter
 from .events import EventLog
 from .terminal_bag_archive import TerminalArchiveUnavailable
 
+# Próximo passo do supervisor depois de cada conexão.
+_DONE, _STOP, _RETRY = "done", "stop", "retry"
+
 
 @dataclass(frozen=True)
 class RecoveryPolicy:
@@ -29,6 +32,16 @@ class RecoveryPolicy:
             value = getattr(self, field)
             if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
                 raise ValueError(f"{field}: esperado número finito positivo")
+
+
+@dataclass(frozen=True)
+class _Attempt:
+    camera: CameraAoVivo
+    reason: str
+    fatal: str | None
+    closed: bool
+    archived: bool
+    gap_start: float
 
 
 class LiveRecovery:
@@ -107,113 +120,12 @@ class LiveRecovery:
             while not self.stop.is_set():
                 if gap_start is None:
                     gap_start = self.clock()
-                self._status_update(state="connecting", backoff_s=None)
-                self.health.restart()
-                camera = self.camera = CameraAoVivo(
-                    None,
-                    capture_factory=self.capture_factory,
-                    relogio=self.clock,
-                    parar=self.stop,
-                    source_health=self.health,
-                    perfil=self.painel.perfil,
-                )
-                reason, fatal = "read_failed", None
-                detector = None
-                stream = iter(camera)
-                try:
-                    first = next(stream, None)
-                    if first is not None and not self.stop.is_set():
-                        if (
-                            self.journal.segment_id is None
-                            and self.journal.start_segment(
-                                gap_start_s=gap_start, gap_end_s=camera.received_at(first[0])
-                            )
-                            is None
-                        ):
-                            fatal = "journal_failed"
-                        if fatal is None:
-                            segment = self.journal.segment_id
-                            log = EventLog(
-                                max_events=self.event_tail,
-                                sink=partial(self.journal.emit, segment_id=segment),
-                            )
-                            self.session = self.session_factory(log)
-                            self._status_update(state="loading_detector")
-                            started = self.clock()
-                            detector = self.detector_factory()
-                            self._status_update(detector_load_s=max(0.0, self.clock() - started))
-                            self._route(self.session, segment)
-                            processa(
-                                chain((first,), stream),
-                                detector,
-                                self.session,
-                                self.painel,
-                                parar=self.stop,
-                                source_health=self.health,
-                                capture_time=camera.received_at,
-                                escala_uniforme=self.escala_uniforme,
-                                scope={
-                                    "session_id": self.journal.session_id,
-                                    "segment_id": segment,
-                                },
-                                on_processed=self._published,
-                                propagate_capture_gap=True,
-                            )
-                            # O closure anterior precisa morrer antes de criar outro YOLO:
-                            # BaseTrack._count é global na versão auditada.
-                            detector = None
-                    reason = self.health.snapshot()["reason"] or "read_failed"
-                    if camera.last_received_at is not None:
-                        gap_start = camera.last_received_at
-                except CaptureGap as gap:
-                    reason, gap_start = "source_stale", gap.start_s
-                except KeyboardInterrupt:
-                    self.stop.set()
-                    raise
-                except Exception as error:
-                    reason, fatal = "processing_exception", "processing_failed"
-                    if isinstance(error, TerminalArchiveUnavailable) or (
-                        self.session is not None
-                        and self.session.retention_status()["state"] == "failed"
-                    ):
-                        fatal = "archive_failed"
-                    self.health.finish("interrupted", reason)
-                finally:
-                    self._route(None)
-                    camera.close(reason=reason)
-                    closed = camera.wait_closed(self.policy.close_timeout_s)
-                    detector = None
-                    archived = self._archive(reason, gap_start)
-                if not closed:
-                    self._status_update(state="failed", reason="cleanup_unconfirmed")
+                attempt = self._attempt(gap_start)
+                gap_start = attempt.gap_start
+                step = self._next_step(attempt)
+                if step == _DONE:
                     return
-                if not archived:
-                    self._status_update(state="failed", reason="journal_failed")
-                    return
-                if self.stop.is_set():
-                    break
-                if camera.permanent_error or fatal is not None:
-                    self._status_update(state="failed", reason=fatal or "permanent_source_error")
-                    return
-                status = self.snapshot()
-                if status["retries"] >= self.policy.attempts:
-                    self._status_update(state="exhausted", reason=reason)
-                    return
-                retry = status["retries"] + 1
-                # Multiplicação saturada não estoura para um orçamento muito grande.
-                delay = min(self.policy.backoff_s, self.policy.max_backoff_s)
-                for _ in range(min(retry - 1, 1024)):
-                    delay = min(delay * 2.0, self.policy.max_backoff_s)
-                    if delay == self.policy.max_backoff_s:
-                        break
-                self._status_update(
-                    state="backoff",
-                    reason=reason,
-                    retries=retry,
-                    total_retries=status["total_retries"] + 1,
-                    backoff_s=delay,
-                )
-                if self.wait(delay):
+                if step == _STOP:
                     break
             self.health.finish("stopped", "user_stop")
             self._status_update(state="stopped", reason="user_stop", backoff_s=None)
@@ -222,3 +134,133 @@ class LiveRecovery:
             self.health.finish("stopped", "user_stop")
             self._status_update(state="stopped", reason="user_stop")
             raise
+
+    def _attempt(self, gap_start) -> _Attempt:
+        """Uma conexão: abre a câmera, processa até a lacuna e arquiva o segmento."""
+        self._status_update(state="connecting", backoff_s=None)
+        self.health.restart()
+        camera = self.camera = CameraAoVivo(
+            None,
+            capture_factory=self.capture_factory,
+            relogio=self.clock,
+            parar=self.stop,
+            source_health=self.health,
+            perfil=self.painel.perfil,
+        )
+        reason, fatal = "read_failed", None
+        stream = iter(camera)
+        try:
+            first = next(stream, None)
+            if first is not None and not self.stop.is_set():
+                if self._segment_open(camera, first, gap_start):
+                    self._process_segment(camera, first, stream)
+                else:
+                    fatal = "journal_failed"
+            reason = self.health.snapshot()["reason"] or "read_failed"
+            if camera.last_received_at is not None:
+                gap_start = camera.last_received_at
+        except CaptureGap as gap:
+            reason, gap_start = "source_stale", gap.start_s
+        except KeyboardInterrupt:
+            self.stop.set()
+            raise
+        except Exception as error:
+            reason, fatal = "processing_exception", self._processing_fatal(error)
+            self.health.finish("interrupted", reason)
+        finally:
+            self._route(None)
+            camera.close(reason=reason)
+            closed = camera.wait_closed(self.policy.close_timeout_s)
+            archived = self._archive(reason, gap_start)
+        return _Attempt(camera, reason, fatal, closed, archived, gap_start)
+
+    def _segment_open(self, camera, first, gap_start) -> bool:
+        """Reaproveita o segmento aberto ou abre um; False se o journal recusou."""
+        return (
+            self.journal.segment_id is not None
+            or self.journal.start_segment(
+                gap_start_s=gap_start, gap_end_s=camera.received_at(first[0])
+            )
+            is not None
+        )
+
+    def _process_segment(self, camera, first, stream) -> None:
+        segment = self.journal.segment_id
+        log = EventLog(
+            max_events=self.event_tail,
+            sink=partial(self.journal.emit, segment_id=segment),
+        )
+        self.session = self.session_factory(log)
+        self._status_update(state="loading_detector")
+        started = self.clock()
+        detector = self.detector_factory()
+        self._status_update(detector_load_s=max(0.0, self.clock() - started))
+        self._route(self.session, segment)
+        processa(
+            chain((first,), stream),
+            detector,
+            self.session,
+            self.painel,
+            parar=self.stop,
+            source_health=self.health,
+            capture_time=camera.received_at,
+            escala_uniforme=self.escala_uniforme,
+            scope={
+                "session_id": self.journal.session_id,
+                "segment_id": segment,
+            },
+            on_processed=self._published,
+            propagate_capture_gap=True,
+        )
+        # O closure anterior precisa morrer antes de criar outro YOLO:
+        # BaseTrack._count é global na versão auditada.
+        del detector
+
+    def _processing_fatal(self, error) -> str:
+        if isinstance(error, TerminalArchiveUnavailable) or (
+            self.session is not None and self.session.retention_status()["state"] == "failed"
+        ):
+            return "archive_failed"
+        return "processing_failed"
+
+    def _next_step(self, attempt: _Attempt) -> str:
+        """Decide, na ordem de prioridade, entre encerrar, parar ou tentar de novo."""
+        if not attempt.closed:
+            self._status_update(state="failed", reason="cleanup_unconfirmed")
+            return _DONE
+        if not attempt.archived:
+            self._status_update(state="failed", reason="journal_failed")
+            return _DONE
+        if self.stop.is_set():
+            return _STOP
+        if attempt.camera.permanent_error or attempt.fatal is not None:
+            self._status_update(state="failed", reason=attempt.fatal or "permanent_source_error")
+            return _DONE
+        return self._backoff(attempt.reason)
+
+    def _backoff(self, reason) -> str:
+        status = self.snapshot()
+        if status["retries"] >= self.policy.attempts:
+            self._status_update(state="exhausted", reason=reason)
+            return _DONE
+        retry = status["retries"] + 1
+        delay = self._backoff_delay(retry)
+        self._status_update(
+            state="backoff",
+            reason=reason,
+            retries=retry,
+            total_retries=status["total_retries"] + 1,
+            backoff_s=delay,
+        )
+        if self.wait(delay):
+            return _STOP
+        return _RETRY
+
+    def _backoff_delay(self, retry) -> float:
+        # Multiplicação saturada não estoura para um orçamento muito grande.
+        delay = min(self.policy.backoff_s, self.policy.max_backoff_s)
+        for _ in range(min(retry - 1, 1024)):
+            delay = min(delay * 2.0, self.policy.max_backoff_s)
+            if delay == self.policy.max_backoff_s:
+                break
+        return delay
