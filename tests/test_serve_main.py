@@ -151,6 +151,29 @@ def test_sem_plano_do_chao_retorna_1_sem_abrir_servidor(tmp_path, monkeypatch, c
     assert not (tmp_path / "journal").exists()
 
 
+def test_falha_da_sessao_com_journal_aberto_retorna_1_e_fecha_o_journal_uma_vez(
+    tmp_path, monkeypatch, capsys
+):
+    """`_session` fecha o próprio journal; `main` não o recebe e não fecha de novo."""
+    args = make_args(tmp_path, archive_terminal_bags=True)
+    monkeypatch.setattr(serve, "_argumentos", lambda: args)
+    servers = []
+    monkeypatch.setattr(serve, "_servidor", lambda *a: servers.append(a))
+
+    def fail(*_a, **_k):
+        raise OSError("secret-path-in-error")
+
+    monkeypatch.setattr(serve, "TerminalBagArchive", fail)
+
+    assert serve.main() == 1
+
+    err = capsys.readouterr().err
+    assert "não foi possível iniciar o arquivo terminal" in err
+    assert "secret-path" not in err
+    assert servers == []
+    assert journal_rows(tmp_path) == [(START, "start"), (END, INIT_FAILED)]
+
+
 # ------------------------------------------------------------- fonte de arquivo
 
 
