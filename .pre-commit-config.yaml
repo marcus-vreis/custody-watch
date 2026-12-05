@@ -34,6 +34,7 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+        stages: [pre-commit]
 
       # As duas guardas abaixo tornam mecânicas decisões que hoje só existem
       # no CONTRIBUTING.md. Num repositório público, uma regra que depende de
