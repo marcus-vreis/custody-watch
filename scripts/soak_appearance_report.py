@@ -15,6 +15,8 @@ from pathlib import Path
 
 import numpy as np
 
+SUMMARY_FILE = "summary.json"
+ROOT = Path(__file__).resolve().parents[1]
 COLLECTIONS = (
     "missing",
     "contact_flagged",
@@ -50,7 +52,7 @@ def _slope_per_1000(frames, values):
 
 def case_table(directory):
     """Linha por coleção de um run: final, crescimento por 1000 quadros, bytes por entrada."""
-    summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
+    summary = json.loads((directory / SUMMARY_FILE).read_text(encoding="utf-8"))
     rows = _rows(directory)
     frames = np.array([r["input_frames"] for r in rows], dtype=float)
     half = frames >= frames[-1] / 2
@@ -72,7 +74,7 @@ def case_table(directory):
         }
     last = summary["last_snapshot"]
     return {
-        "summary_file": str(directory / "summary.json"),
+        "summary_file": str(directory / SUMMARY_FILE),
         "input_frames": summary["frames"]["received"],
         "events_total": last["counts"]["events_total"],
         "appearance_samples_final": last["counts"]["appearance_samples"],
@@ -86,7 +88,7 @@ def case_table(directory):
 
 def build_report(directories, *, command, generated_utc):
     cases = {name: case_table(Path(directories[name])) for name in CASES}
-    first = json.loads((Path(directories[CASES[0]]) / "summary.json").read_text(encoding="utf-8"))
+    first = json.loads((Path(directories[CASES[0]]) / SUMMARY_FILE).read_text(encoding="utf-8"))
     return {
         "schema_version": 1,
         "mode": "synthetic_cpu",
@@ -128,14 +130,17 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--command", required=True, help="comando dos soaks, para registro")
     args = parser.parse_args()
-    if args.output.exists():
+    output = args.output.resolve()
+    if output.parent != ROOT / "validation" or output.suffix != ".json":
+        parser.error("output deve ser um .json diretamente em validation/")
+    if output.exists():
         parser.error("output já existe; resultados anteriores são preservados")
     report = build_report(
         {name: getattr(args, name) for name in CASES},
         command=args.command,
         generated_utc=datetime.now(UTC).isoformat(),
     )
-    args.output.write_text(
+    output.write_text(
         json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8"
     )
 

@@ -84,8 +84,9 @@ def test_assinatura_deterministica_por_seed(soak):
             if d.cls == "person"
         ]
 
-    assert sigs(7) == sigs(7)
-    assert sigs(7) != sigs(8)
+    first = sigs(7)
+    assert sigs(7) == first
+    assert sigs(8) != first
 
 
 def test_mesma_pessoa_parece_igual_e_pessoas_distintas_nao(soak):
@@ -98,7 +99,8 @@ def test_mesma_pessoa_parece_igual_e_pessoas_distintas_nao(soak):
     assert min(similarity(a[0], x) for x in a) > 0.9
     assert max(similarity(a[0], x) for x in b) < 0.8
     # objetos novos por quadro, como `describe` faria
-    assert a[0] is not a[1] and a[0].signature is not a[1].signature
+    assert a[0] is not a[1]
+    assert a[0].signature is not a[1].signature
 
 
 def test_deep_sizeof_conta_cada_objeto_uma_vez(soak):
@@ -131,7 +133,8 @@ def test_soak_com_aparencia_carrega_amostras_e_e_deterministico(soak, monkeypatc
     sem = _run(soak, monkeypatch, tmp_path / "sem")
     a = _run(soak, monkeypatch, tmp_path / "a", "--appearance")
     b = _run(soak, monkeypatch, tmp_path / "b", "--appearance")
-    assert sem["appearance"] is False and a["appearance"] is True
+    assert sem["appearance"] is False
+    assert a["appearance"] is True
     assert a["last_snapshot"]["counts"] == b["last_snapshot"]["counts"]
     assert a["collection_bytes"] == b["collection_bytes"]
     assert (

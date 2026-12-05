@@ -411,18 +411,21 @@ def deep_sizeof(root):
             continue
         seen.add(id(obj))
         total += sys.getsizeof(obj)
-        if isinstance(obj, dict):
-            stack.extend(obj.keys())
-            stack.extend(obj.values())
-        elif isinstance(obj, (list, tuple, set, frozenset)):
-            stack.extend(obj)
-        elif is_dataclass(obj) and not isinstance(obj, type):
-            stack.extend(getattr(obj, "__dict__", {}).values())
-            for cls in type(obj).__mro__:
-                for slot in getattr(cls, "__slots__", ()):
-                    if hasattr(obj, slot):
-                        stack.append(getattr(obj, slot))
+        stack.extend(_referents(obj))
     return total
+
+
+def _referents(obj):
+    """Objetos que `obj` mantém vivos, só dos tipos que o estado da sessão usa."""
+    if isinstance(obj, dict):
+        return [*obj.keys(), *obj.values()]
+    if isinstance(obj, (list, tuple, set, frozenset)):
+        return list(obj)
+    if is_dataclass(obj) and not isinstance(obj, type):
+        found = list(getattr(obj, "__dict__", {}).values())
+        slots = (s for cls in type(obj).__mro__ for s in getattr(cls, "__slots__", ()))
+        return found + [getattr(obj, s) for s in slots if hasattr(obj, s)]
+    return []
 
 
 def _measured_collections(state):
