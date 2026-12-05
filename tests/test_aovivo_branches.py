@@ -406,6 +406,33 @@ def test_release_com_erro_apos_parada_do_usuario_mantem_user_stop():
     assert state_reason(health) == (STOPPED, USER_STOP)
 
 
+def test_release_com_erro_sem_source_health_so_faz_wait_closed_falhar():
+    class BadRelease(Stepped):
+        def release(self):
+            raise OSError("release")
+
+    camera = CameraAoVivo(BadRelease(0))
+
+    assert list(camera) == []
+    assert camera.encerrada.wait(2)
+    assert camera.wait_closed(2) is False
+    assert camera.permanent_error is False
+
+
+def test_sem_source_health_salto_de_relogio_nao_vira_lacuna_e_o_quadro_e_entregue():
+    times = iter([100.0, 1000.0])
+    stepped = Stepped(2)
+    camera = CameraAoVivo(stepped, relogio=lambda: next(times))
+
+    got = drain(camera, stepped)
+
+    assert [t for t, _ in got] == [0.0, 900.0]
+    assert camera.perdidos == 0
+    assert camera.last_received_at == 1000.0
+    assert camera.wait_closed(2)
+    assert stepped.released
+
+
 def test_close_antes_de_abrir_nao_chama_a_fabrica_e_registra_o_motivo_pedido():
     calls, health = [], SourceHealth("live")
     camera = CameraAoVivo(None, capture_factory=lambda: calls.append(1), source_health=health)
