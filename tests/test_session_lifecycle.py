@@ -62,7 +62,7 @@ def test_colecao_nova_exige_atualizar_instrumentacao_e_contrato_de_retencao():
             },
         ),
         (state.registry, {"_bags", "_by_track", "_unresolved", "_alias_seen"}),
-        (state.linker, {"_windows", "_canonical", "_pending", "_pending_since"}),
+        (state.linker, {"_windows", "_canonical", "_pending", "_pending_since", "_sem_amostra"}),
         (state.parties, {"_parties", "_party_of"}),
         (state.flags, {"_by_person"}),
         (state.gate, {"_last"}),

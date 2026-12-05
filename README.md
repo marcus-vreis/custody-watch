@@ -579,6 +579,11 @@ needs that person's group; `LiveSession.party_of` reads it from disk.
 Likewise, the speed plausibility gate's last observation of a track unseen for
 `alias_idle_s` (class, ground position, timestamp) goes to that file and comes
 back on the track's next observation, before the check runs.
+So does the re-ID window of a person track unseen for `alias_idle_s` when it
+holds no appearance sample (timestamps, last ground position, creation order):
+such a window never scores in a match, so re-ID decisions do not change. Windows
+with appearance samples and pending tracks keep their signatures in memory and
+never go to disk.
 
 `get`, `get_by_track`, `links` and `all` retain access to archived records.
 Archived bags are **detached historical snapshots**: terminal state, owner,

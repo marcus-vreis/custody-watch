@@ -23,8 +23,13 @@ RETENTION = {
     "terminal_bags": "terminais residentes; arquivo opt-in conserva tombstones/posse em disco",
     "ambiguous_bags": "subconjunto de bags; incerteza suprime sinais",
     "occlusion_candidates": "por bag; pessoas observadas durante oclusão, usadas na resolução",
-    "linker_windows": "sessão inteira; max_gap limita match, não remove a janela",
-    "linker_aliases": "sessão inteira; raw_id para canonical_id, histórico/posse referenciam",
+    "linker_windows": "sessão inteira sem arquivo; max_gap limita match, não remove a janela; "
+    "com arquivo opt-in, janela sem amostra de aparência e sem uso além de alias_idle_s vai "
+    "para o disco e volta ao reaparecer; com amostra fica (assinatura não vai ao disco) (#192)",
+    "linker_aliases": "raw_id para canonical_id, histórico/posse referenciam; acompanha "
+    "linker_windows: com arquivo opt-in, sai o alias próprio da janela sem amostra (#192)",
+    "linker_idle_order": "só com arquivo opt-in; janelas sem amostra na RAM, em ordem de uso, "
+    "sai com a janela (#192)",
     "linker_pending": "até min_samples; track que some antes disso não tem poda temporal",
     "linker_pending_since": "acompanha linker_pending, inclusive candidatos que desapareceram",
     "appearance_samples": "max_samples por janela; pending até min_samples; identidades crescem",
@@ -190,6 +195,7 @@ class SessionProbe:
                 "occlusion_candidates": sum(len(b.occlusion_candidates) for b in bags),
                 "linker_windows": len(s.linker._windows),
                 "linker_aliases": len(s.linker._canonical),
+                "linker_idle_order": len(s.linker._sem_amostra),
                 "linker_pending": len(s.linker._pending),
                 "linker_pending_since": len(s.linker._pending_since),
                 "appearance_samples": sum(len(w.samples) for w in s.linker._windows.values())

@@ -57,8 +57,9 @@ conservadores. Na dúvida, não liga: é a regra P3 do projeto aplicada aqui.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 import cv2
 import numpy as np
@@ -140,13 +141,18 @@ def average(appearances: Sequence[Appearance]) -> Appearance:
 
 @dataclass
 class TrackWindow:
-    """Janela de vida de um track e o que se sabe da aparência dele."""
+    """Janela de vida de um track e o que se sabe da aparência dele.
+
+    `seq` é a ordem de criação da janela na sessão: `_match` percorre as
+    candidatas nessa ordem, a mesma da sessão que nunca tira janela da RAM.
+    """
 
     track_id: int
     first_t: float
     last_t: float
     last_position: Point
     samples: list[Appearance]
+    seq: int = 0
 
     def profile(self) -> Appearance | None:
         return average(self.samples) if self.samples else None
@@ -174,15 +180,87 @@ class TrackLinker:
 
     Todo o estado é descartado quando o objeto sai de escopo. Nada persiste
     entre vídeos, e nada identifica pessoa alguma fora deste clipe.
+
+    Com `archive_call` (o arquivo terminal opt-in da sessão, #192), a janela
+    **sem amostra de aparência** de track sem uso há mais que a janela de
+    ociosidade sai da RAM por `expire` (id, instantes, última posição no chão
+    e ordem de criação; nunca assinatura) e volta na próxima observação
+    daquele track, antes da decisão. Janela sem amostra não tem perfil, então
+    nunca pontua em `_match`, e só o próprio track aponta para ela: tirá-la
+    da RAM não muda religação nenhuma. Janelas com amostra e pendentes
+    guardam assinatura e ficam na RAM.
     """
 
-    def __init__(self, config: ReidConfig | None = None) -> None:
+    def __init__(
+        self,
+        config: ReidConfig | None = None,
+        *,
+        archive_call: Callable[..., Any] | None = None,
+    ) -> None:
 
         self._config = config or ReidConfig()
         self._windows: dict[int, TrackWindow] = {}
         self._canonical: dict[int, int] = {}
         self._pending: dict[int, list[Appearance]] = {}
         self._pending_since: dict[int, float] = {}
+        self._next_seq = 0
+        self._archive_call = archive_call
+        self._sem_amostra: dict[int, None] = {}
+        """Só com arquivo: janelas sem amostra, da usada há mais tempo à mais recente."""
+
+    def _nova_janela(
+        self, track_id: int, t: float, position: Point, samples: list[Appearance]
+    ) -> None:
+        self._canonical[track_id] = track_id
+        self._windows[track_id] = TrackWindow(
+            track_id=track_id,
+            first_t=t,
+            last_t=t,
+            last_position=position,
+            samples=samples,
+            seq=self._next_seq,
+        )
+        self._next_seq += 1
+        if self._archive_call is not None and not samples:
+            self._sem_amostra[track_id] = None
+
+    def _restaura(self, track_id: int) -> int | None:
+        """Traz do arquivo a janela ociosa do track, se houver."""
+        if self._archive_call is None or track_id in self._pending:
+            return None
+        guardada = self._archive_call("idle_reid_window", track_id)
+        if guardada is None:
+            return None
+        first_t, last_t, position, seq = guardada
+        # RAM antes de apagar do disco: a janela nunca fica sem lugar.
+        self._canonical[track_id] = track_id
+        self._windows[track_id] = TrackWindow(track_id, first_t, last_t, position, [], seq)
+        self._sem_amostra[track_id] = None
+        self._archive_call("unspill_reid_window", track_id)
+        return track_id
+
+    def expire(self, cutoff: float) -> int:
+        """Leva ao arquivo as janelas sem amostra usadas antes de `cutoff`.
+
+        Devolve quantas. Sem arquivo é operação nula. A RAM só é liberada
+        depois da gravação.
+        """
+        if self._archive_call is None:
+            return 0
+        ociosas = []
+        for track_id in self._sem_amostra:
+            window = self._windows[track_id]
+            if window.last_t >= cutoff:
+                break
+            ociosas.append(window)
+        if not ociosas:
+            return 0
+        self._archive_call("spill_reid_windows", ociosas)
+        for window in ociosas:
+            del self._sem_amostra[window.track_id]
+            del self._windows[window.track_id]
+            del self._canonical[window.track_id]
+        return len(ociosas)
 
     def observe(
         self,
@@ -193,26 +271,26 @@ class TrackLinker:
     ) -> Resolution:
         """Registra uma observação e devolve o id canônico do track."""
         known = self._canonical.get(track_id)
+        if known is None:
+            known = self._restaura(track_id)
         if known is not None:
             window = self._windows[known]
             window.last_t = t
             window.last_position = position
             if appearance is not None and len(window.samples) < self._config.max_samples:
                 window.samples.append(appearance)
+            if known in self._sem_amostra:
+                # Fim da fila de uso; com amostra, a janela não sai mais da RAM.
+                del self._sem_amostra[known]
+                if not window.samples:
+                    self._sem_amostra[known] = None
             return Resolution(canonical_id=known, settled=True)
 
         if appearance is None:
             # Sem assinatura nunca haverá religação, então esperar não compra
             # nada: o track vira canônico de si mesmo e segue. Degrada para o
             # comportamento anterior ao re-ID, que é o lado seguro do erro.
-            self._canonical[track_id] = track_id
-            self._windows[track_id] = TrackWindow(
-                track_id=track_id,
-                first_t=t,
-                last_t=t,
-                last_position=position,
-                samples=[],
-            )
+            self._nova_janela(track_id, t, position, [])
             return Resolution(canonical_id=track_id, settled=True)
 
         amostras = self._pending.setdefault(track_id, [])
@@ -232,14 +310,7 @@ class TrackLinker:
         del self._pending[track_id]
 
         if alvo is None:
-            self._canonical[track_id] = track_id
-            self._windows[track_id] = TrackWindow(
-                track_id=track_id,
-                first_t=t,
-                last_t=t,
-                last_position=position,
-                samples=amostras,
-            )
+            self._nova_janela(track_id, t, position, amostras)
             return Resolution(canonical_id=track_id, settled=True)
 
         self._canonical[track_id] = alvo
@@ -291,6 +362,10 @@ class TrackLinker:
         if not candidatos:
             return None, 0.0, 0.0
 
+        # Em ordem de criação: a janela que volta do arquivo entra no fim do
+        # dicionário, e o desempate do `sorted` estável abaixo não pode
+        # depender disso. Sem arquivo a ordem do dicionário já é essa.
+        candidatos.sort(key=lambda w: w.seq)
         perfis = [(w.profile(), w.track_id) for w in candidatos]
         scores = sorted(
             ((similarity(perfil, p), tid) for p, tid in perfis if p is not None),
