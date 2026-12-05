@@ -212,6 +212,36 @@ def test_ctrl_c_no_detector_para_tudo_fecha_o_segmento_e_repropaga(tmp_path):
     assert routed[-1] == (True, None)
 
 
+def test_ctrl_c_no_backoff_para_tudo_e_repropaga_mantendo_o_ultimo_backoff(tmp_path):
+    stop, waits = threading.Event(), []
+
+    def wait(delay):
+        waits.append(recovery.snapshot())
+        raise KeyboardInterrupt
+
+    recovery, writer, _ = build(
+        tmp_path,
+        lambda: Capture(1),
+        stop=stop,
+        policy=RecoveryPolicy(attempts=3, backoff_s=0.5),
+        wait=wait,
+    )
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            recovery.run()
+    finally:
+        writer.close()
+    assert [(s["state"], s["reason"], s["retries"]) for s in waits] == [("backoff", READ_FAILED, 1)]
+    status = recovery.snapshot()
+    assert (status["state"], status["reason"]) == ("stopped", USER_STOP)
+    # O except externo não zera backoff_s, ao contrário da saída normal do laço.
+    assert (status["retries"], status["total_retries"], status["backoff_s"]) == (1, 1, 0.5)
+    assert stop.is_set()
+    health = recovery.health.snapshot()
+    assert (health["state"], health["reason"]) == ("stopped", USER_STOP)
+    assert lifecycle(writer) == [(START, "start"), (INTERRUPTED, READ_FAILED)]
+
+
 def test_falha_de_sessao_com_arquivo_terminal_indisponivel_e_fatal_sem_vazar(tmp_path):
     calls = []
 
