@@ -586,6 +586,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     with args.output.open("x", encoding="utf-8") as handle:
         handle.write(json.dumps(document, ensure_ascii=False, indent=2, allow_nan=False) + "\n")
 
+    print("\n".join(_report(args, results, document, seeds, levels, runs)))
+    return 0
+
+
+def _report(
+    args: argparse.Namespace,
+    results: Sequence[dict[str, Any]],
+    document: dict[str, Any],
+    seeds: Sequence[int],
+    levels: Sequence[str],
+    runs: int,
+) -> list[str]:
+    """O resumo de terminal, na ordem: tabela, limpo, ruído, seeds, ablação, rodapé."""
     report = [
         table(results, args.fps, args.ablacao),
         *_summary(document["agregados"]["limpo"], "limpo"),
@@ -597,8 +610,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.ablacao:
         report += _ablation_summary(document["agregados"]["ablacao"])
     report += ["", f"{runs} execuções por sistema; JSON em {args.output}"]
-    print("\n".join(report))
-    return 0
+    return report
 
 
 if __name__ == "__main__":
