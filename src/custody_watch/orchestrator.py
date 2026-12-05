@@ -1181,31 +1181,33 @@ class _Session:
                 if self.parties.owns(bag.owner_party, person.track_id):
                     continue
 
-                chave = (person.track_id, bag.bag_id)
-                distancia = person.position.distance_to(bag.anchor)
+                self._relational_flag(bag, person)
 
-                if distancia <= self.config.pipeline.contact_radius_m:
-                    if chave not in self.contact_flagged:
-                        self.contact_flagged.add(chave)
-                        self.flags.add(
-                            flag_contact(person.track_id, bag, self.t, self.config.flags)
-                        )
-                    continue
+    def _relational_flag(self, bag: Bag, person: Observation) -> None:
+        """N1 (contato) ou N2 (proximidade sustentada) de um par pessoa-bagagem."""
+        chave = (person.track_id, bag.bag_id)
+        distancia = person.position.distance_to(bag.anchor)
 
-                if distancia > self.config.pipeline.proximity_radius_m:
-                    self.near_since.pop(chave, None)
-                    continue
+        if distancia <= self.config.pipeline.contact_radius_m:
+            if chave not in self.contact_flagged:
+                self.contact_flagged.add(chave)
+                self.flags.add(flag_contact(person.track_id, bag, self.t, self.config.flags))
+            return
 
-                desde = self.near_since.setdefault(chave, self.t)
-                decorrido = self.t - desde
-                if (
-                    cobre(decorrido, self.config.pipeline.proximity_flag_s)
-                    and chave not in self.proximity_flagged
-                ):
-                    self.proximity_flagged.add(chave)
-                    self.flags.add(
-                        flag_proximity(person.track_id, bag, self.t, decorrido, self.config.flags)
-                    )
+        if distancia > self.config.pipeline.proximity_radius_m:
+            self.near_since.pop(chave, None)
+            return
+
+        desde = self.near_since.setdefault(chave, self.t)
+        decorrido = self.t - desde
+        if (
+            cobre(decorrido, self.config.pipeline.proximity_flag_s)
+            and chave not in self.proximity_flagged
+        ):
+            self.proximity_flagged.add(chave)
+            self.flags.add(
+                flag_proximity(person.track_id, bag, self.t, decorrido, self.config.flags)
+            )
 
     def resolve_removals(self, seen: set[int], people: list[Observation]) -> None:
         for bag in self.registry.unresolved():
