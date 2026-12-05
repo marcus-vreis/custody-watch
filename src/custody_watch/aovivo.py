@@ -20,6 +20,7 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -67,6 +68,83 @@ câmera que roda por dias seria um vazamento."""
 VERIFICA_ESCALA_A_CADA = 25
 
 
+class _AvisoDeEscala:
+    """Amostra alturas de pessoa e reavalia o aviso de perspectiva de tempos em tempos."""
+
+    def __init__(self, ligado: bool) -> None:
+        self.ligado = ligado
+        self.alturas: list[float] = []
+        self.avisos: list[str] = []
+
+    def observa(self, tracked: list[TrackedDetection], sessao: LiveSession) -> None:
+        if not self.ligado or len(self.alturas) >= AMOSTRA_MAX_ESCALA:
+            return
+        self.alturas.extend(d.bbox[3] - d.bbox[1] for d in tracked if d.cls == PERSON_CLASS)
+        if len(self.alturas) >= AMOSTRA_MIN_ESCALA and sessao.frames % VERIFICA_ESCALA_A_CADA == 0:
+            aviso = uniform_scale_warning(self.alturas)
+            self.avisos = [aviso] if aviso else []
+
+
+@dataclass
+class _Laco:
+    """O que `processa` faz com cada quadro, na mesma ordem para arquivo e câmera."""
+
+    detecta: Detector
+    sessao: LiveSession
+    painel: Painel
+    perfil: PerfilEstagios
+    escala: _AvisoDeEscala
+    source_health: SourceHealth | None
+    capture_time: Callable[[float], float] | None
+    scope: dict | None
+    on_processed: Callable[[], None] | None
+
+    def recebido(self, t: float) -> float | None:
+        if self.source_health is None:
+            return None
+        if self.capture_time is not None:
+            return self.capture_time(t)
+        return self.source_health.received(t)
+
+    def quadro(self, t: float, imagem: np.ndarray) -> None:
+        received_at = self.recebido(t)
+        with self.perfil.medir("detecta"):
+            tracked = self.detecta(imagem)
+        with self.perfil.medir("sessao"):
+            self.sessao.feed(t, tracked)
+        self.escala.observa(tracked, self.sessao)
+        with self.perfil.medir("painel"):
+            self.publica(imagem, tracked)
+        self.perfil.fim_de_quadro()
+        if self.source_health is not None:
+            self.source_health.processed(t, received_at=received_at)
+        if self.on_processed is not None:
+            self.on_processed()
+
+    def publica(self, imagem: np.ndarray, tracked: list[TrackedDetection]) -> None:
+        atual = estado(self.sessao)
+        atual["avisos"] = list(self.escala.avisos)
+        if self.scope is not None:
+            atual.update(self.scope)
+        self.painel.atualiza(desenha(imagem, tracked, self.sessao), atual)
+
+
+def _encerra_saude(source_health: SourceHealth | None, state: str, reason: str) -> None:
+    if source_health is not None:
+        source_health.finish(state, reason)
+
+
+def _encerra_saude_ao_sair(
+    source_health: SourceHealth | None, parar: threading.Event | None, completed: bool
+) -> None:
+    if source_health is None:
+        return
+    if parar is not None and parar.is_set():
+        source_health.finish("stopped", "user_stop")
+    elif completed and source_health.kind == "file":
+        source_health.finish("completed", "end_of_file")
+
+
 def processa(
     quadros: Quadros,
     detecta: Detector,
@@ -86,67 +164,38 @@ def processa(
     sai no terminal depois do fim; ao vivo não há fim, então o aviso vai para
     a tela, onde está quem precisa lê-lo.
     """
-    alturas: list[float] = []
-    avisos: list[str] = []
-
     if source_health is not None and source_health.kind == "live" and capture_time is None:
         raise ValueError("fonte live exige capture_time do leitor de câmera")
-    perfil = painel.perfil if painel.perfil is not None else PERFIL_NULO
+    laco = _Laco(
+        detecta=detecta,
+        sessao=sessao,
+        painel=painel,
+        perfil=painel.perfil if painel.perfil is not None else PERFIL_NULO,
+        escala=_AvisoDeEscala(escala_uniforme),
+        source_health=source_health,
+        capture_time=capture_time,
+        scope=scope,
+        on_processed=on_processed,
+    )
     completed = False
     try:
         for t, imagem in quadros:
             if parar is not None and parar.is_set():
                 return
-            received_at = None
-            if source_health is not None:
-                received_at = (
-                    capture_time(t) if capture_time is not None else source_health.received(t)
-                )
-            with perfil.medir("detecta"):
-                tracked = detecta(imagem)
-            with perfil.medir("sessao"):
-                sessao.feed(t, tracked)
-
-            if escala_uniforme and len(alturas) < AMOSTRA_MAX_ESCALA:
-                alturas.extend(d.bbox[3] - d.bbox[1] for d in tracked if d.cls == PERSON_CLASS)
-                if (
-                    len(alturas) >= AMOSTRA_MIN_ESCALA
-                    and sessao.frames % VERIFICA_ESCALA_A_CADA == 0
-                ):
-                    aviso = uniform_scale_warning(alturas)
-                    avisos = [aviso] if aviso else []
-
-            with perfil.medir("painel"):
-                atual = estado(sessao)
-                atual["avisos"] = list(avisos)
-                if scope is not None:
-                    atual.update(scope)
-                painel.atualiza(desenha(imagem, tracked, sessao), atual)
-            perfil.fim_de_quadro()
-            if source_health is not None:
-                source_health.processed(t, received_at=received_at)
-            if on_processed is not None:
-                on_processed()
+            laco.quadro(t, imagem)
         completed = True
     except CaptureGap:
-        if source_health is not None:
-            source_health.finish("interrupted", "source_stale")
+        _encerra_saude(source_health, "interrupted", "source_stale")
         if propagate_capture_gap:
             raise
     except KeyboardInterrupt:
-        if source_health is not None:
-            source_health.finish("stopped", "user_stop")
+        _encerra_saude(source_health, "stopped", "user_stop")
         raise
     except Exception:
-        if source_health is not None:
-            source_health.finish("interrupted", "processing_exception")
+        _encerra_saude(source_health, "interrupted", "processing_exception")
         raise
     finally:
-        if source_health is not None:
-            if parar is not None and parar.is_set():
-                source_health.finish("stopped", "user_stop")
-            elif completed and source_health.kind == "file":
-                source_health.finish("completed", "end_of_file")
+        _encerra_saude_ao_sair(source_health, parar, completed)
 
 
 def quadros_de_arquivo(caminho: Path | str, passo: int = 1) -> Iterator[tuple[float, np.ndarray]]:
