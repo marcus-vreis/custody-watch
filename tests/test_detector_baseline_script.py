@@ -109,6 +109,34 @@ def test_classe_errada_com_caixa_perfeita_nao_conta_como_acerto(dataset, monkeyp
     assert re.search(r"^TOTAL\s+suitcase\s+1\s+0\s+0\.0%$", out, re.M)
 
 
+def test_dois_cenarios_imprimem_em_ordem_e_somam_no_total(dataset, monkeypatch, capsys):
+    outro = "Rest"
+    (dataset / outro).mkdir()
+    (dataset / outro / "rest.xml").write_text(
+        XML.replace("role>leaving object", "role>walker"), encoding="utf-8"
+    )
+    monkeypatch.setattr(baseline, "SCENARIOS", {SCENARIO: XML_NAME, outro: "rest.xml"})
+    frames = [[det("person", PERSON_BOX), det("suitcase", BAG_BOX, 9)], []]
+    monkeypatch.setattr(baseline, "VideoSource", fake_video(frames))
+
+    assert baseline.main() == 0
+
+    out = capsys.readouterr().out
+    rows = [(m[1], m[2], m[3], m[4], m[5], m[6]) for m in ROW.finditer(out)]
+    assert rows == [
+        (SCENARIO, "person", "2", "1", "50.0", "50"),
+        (SCENARIO, "suitcase", "1", "1", "100.0", "20"),
+        (outro, "person", "3", "1", "33.3", "40"),
+    ]
+    assert out.count("2 quadros, 2 deteccoes") == 2
+    assert out.index(f"{SCENARIO} ") < out.index(f"{outro} ") < out.index("TOTAL")
+    assert re.search(r"^TOTAL\s+person\s+5\s+2\s+40\.0%$", out, re.M)
+    assert re.search(r"^TOTAL\s+suitcase\s+1\s+1\s+100\.0%$", out, re.M)
+    linhas = out.splitlines()
+    assert linhas[0] == f"IoU mínimo {baseline.IOU_MINIMO}, detector YOLO26"
+    assert linhas[-3] == "-" * len(linhas[3])
+
+
 def test_classe_sem_anotacao_nao_gera_linha(dataset, monkeypatch, capsys):
     (dataset / SCENARIO / XML_NAME).write_text(
         XML.replace("role>leaving object", "role>walker"), encoding="utf-8"
