@@ -258,6 +258,10 @@ class _Handler(BaseHTTPRequestHandler):
         self._send(status, "application/json; charset=utf-8", data)
 
     def do_GET(self):
+        # GET com corpo é raro, mas a conexão fecha depois da resposta: corpo não
+        # lido vira RST no Windows e a resposta já enviada se perde. HEAD passa por aqui.
+        self.close_connection = True
+        self._drain_refused_body()
         route = urlsplit(self.path)
         try:
             if route.path in ASSETS:
@@ -307,8 +311,8 @@ class _Handler(BaseHTTPRequestHandler):
         if not (announced.isascii() and announced.isdigit()):
             return
         remaining = int(announced)
-        if remaining > REFUSED_BODY_DRAIN_LIMIT:
-            return
+        if remaining == 0 or remaining > REFUSED_BODY_DRAIN_LIMIT:
+            return  # sem corpo não há o que ler; não mexe no prazo da conexão
         try:
             self.connection.settimeout(self.refusal_body_timeout)
             while remaining > 0:
@@ -319,7 +323,7 @@ class _Handler(BaseHTTPRequestHandler):
         except OSError:
             return  # inclui TimeoutError: corpo anunciado que não chega
 
-    do_PUT = do_PATCH = do_DELETE = _refuse_write
+    do_PUT = do_PATCH = do_DELETE = do_OPTIONS = _refuse_write
 
     def do_POST(self):
         # Só o login por token escreve algo (um cookie de sessão); o Bearer já foi

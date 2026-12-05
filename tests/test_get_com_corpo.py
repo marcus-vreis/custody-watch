@@ -94,3 +94,46 @@ def test_get_com_corpo_entrega_a_resposta_depois_do_fechamento(servidor_em_ordem
         assert sobra_no_fechamento == [False]
     finally:
         conexao.close()
+
+
+@pytest.mark.parametrize(
+    "servidor_em_ordem", [None, _token()], ids=["sem_token", "com_token"], indirect=True
+)
+@pytest.mark.parametrize("metodo", ["HEAD", "OPTIONS"])
+def test_metodo_sem_rota_com_corpo_entrega_o_501_depois_do_fechamento(servidor_em_ordem, metodo):
+    servidor, token, cabecalhos_lidos, fechada, sobra_no_fechamento = servidor_em_ordem
+    conexao = http.client.HTTPConnection("127.0.0.1", servidor.porta, timeout=ESPERA_S)
+    try:
+        conexao.putrequest(metodo, "/estado")
+        for nome, valor in (_bearer(token) if token else {}).items():
+            conexao.putheader(nome, valor)
+        conexao.putheader("Content-Length", str(len(CORPO)))
+        conexao.endheaders()
+        assert cabecalhos_lidos.wait(ESPERA_S)
+        conexao.send(CORPO)
+        assert fechada.wait(ESPERA_S)
+        resposta = conexao.getresponse()
+        resposta.read()
+        assert resposta.status == 501
+        assert sobra_no_fechamento == [False]
+    finally:
+        conexao.close()
+
+
+@pytest.mark.parametrize("metodo", ["GET", "HEAD", "OPTIONS"])
+def test_metodo_sem_credencial_responde_401_em_qualquer_metodo(metodo):
+    """A checagem de token fica em `parse_request`, antes de qualquer `do_*`."""
+    painel = Painel()
+    servidor = Servidor(painel, "127.0.0.1", 0, sessao=_sessao_viva(), token=_token())
+    thread = threading.Thread(target=servidor.serve_forever, args=(0.05,), daemon=True)
+    thread.start()
+    conexao = http.client.HTTPConnection("127.0.0.1", servidor.porta, timeout=ESPERA_S)
+    try:
+        conexao.request(metodo, "/estado")
+        resposta = conexao.getresponse()
+        resposta.read()
+        assert resposta.status == 401
+    finally:
+        conexao.close()
+        servidor.encerra()
+        thread.join(5.0)
