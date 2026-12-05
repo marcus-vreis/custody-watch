@@ -253,6 +253,59 @@ def test_ablacao_pontua_variantes_sobre_as_mesmas_seeds_e_agrega_a_queda(tmp_pat
     assert "ablação" in execucao.stdout
 
 
+def _secoes(stdout: str) -> list[str]:
+    """A primeira linha de cada bloco do resumo de terminal (blocos separados por linha vazia)."""
+    linhas = stdout.splitlines()
+    return [linhas[0]] + [linhas[i + 1] for i, linha in enumerate(linhas[:-1]) if linha == ""]
+
+
+def test_resumo_sem_ruido_tem_so_tabela_limpo_e_rodape(tmp_path):
+    saida = tmp_path / "limpo.json"
+
+    execucao = roda("--output", str(saida), "--fps", "3", "--scenarios", "stranger_takes")
+
+    assert execucao.returncode == 0, execucao.stderr
+    secoes = _secoes(execucao.stdout)
+    assert secoes[0].startswith("MODO: sintetico")
+    assert secoes[1].startswith("cenário")
+    assert secoes[2:] == [
+        "corretas por invariante (limpo):",
+        f"1 execuções por sistema; JSON em {saida}",
+    ]
+
+
+def test_resumo_com_ruido_e_ablacao_segue_a_ordem_dos_blocos(tmp_path):
+    saida = tmp_path / "abl.json"
+
+    execucao = roda(
+        "--output",
+        str(saida),
+        "--fps",
+        "3",
+        "--scenarios",
+        "stranger_takes",
+        "--noise",
+        "--seeds",
+        "7",
+        "--noise-levels",
+        "leve",
+        "forte",
+        "--ablacao",
+    )
+
+    assert execucao.returncode == 0, execucao.stderr
+    secoes = _secoes(execucao.stdout)
+    assert secoes[0].startswith("MODO: sintetico")
+    assert secoes[2:5] == [
+        "corretas por invariante (limpo):",
+        "corretas por invariante (ruído leve, seeds [7]):",
+        "corretas por invariante (ruído forte, seeds [7]):",
+    ]
+    assert secoes[5].startswith("taxa média de acerto sobre seeds, IC: ")
+    assert secoes[6].startswith("ablação: queda = sistema - variante")
+    assert secoes[7:] == [f"3 execuções por sistema; JSON em {saida}"]
+
+
 def test_ablacao_sem_ruido_e_recusada(tmp_path):
     execucao = roda("--output", str(tmp_path / "x.json"), *SUBCONJUNTO, "--ablacao")
 
