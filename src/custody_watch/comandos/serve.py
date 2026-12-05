@@ -409,128 +409,176 @@ def _log_operacional(
     return handler
 
 
+class _Execucao:
+    """O que `main` monta em etapas, para que cada falha libere só o que já abriu."""
+
+    def __init__(self, args: argparse.Namespace, parar: threading.Event, health: SourceHealth):
+        self.args, self.parar, self.health = args, parar, health
+        self.reconnect = getattr(args, "reconnect_attempts", 0) > 0
+        self.journal: JournalWriter | None = None
+        self.servidor: Servidor | None = None
+        self.recovery: LiveRecovery | None = None
+        self.sessao: LiveSession | None = None
+        self.perfil: PerfilEstagios | None = None
+        self.painel: Painel | None = None
+        self.quadros = None
+        self.camera: CameraAoVivo | None = None
+
+    def monta(self) -> bool:
+        """Sessão, journal, painel, servidor e reconexão; False já liberou e avisou."""
+        args = self.args
+        try:
+            config = load_config(args.config) if args.config else Config()
+            plane = plane_from(args.calibration, args.metres_per_pixel)
+            self.sessao, self.journal = _session(args, plane, config)
+            self.perfil = PerfilEstagios()
+            self.painel = Painel(
+                perfil=self.perfil,
+                source_health=self.health,
+                journal_status=lambda: _journal_status(
+                    self.journal,
+                    self.recovery.session
+                    if self.recovery and self.recovery.session
+                    else self.sessao,
+                ),
+                recovery_status=lambda: self.recovery.snapshot() if self.recovery else None,
+            )
+            self.servidor = _servidor(args, self.painel, self.sessao)
+            if self.reconnect:
+                self.recovery = self._recovery(plane, config)
+                self.servidor.set_session(None)
+        except (ValueError, OSError) as erro:  # ssl.SSLError é OSError
+            if self.servidor is not None:
+                self.servidor.server_close()
+            if self.journal is not None:
+                self.journal.close(reason="initialization_failed")
+            print(erro, file=sys.stderr)
+            return False
+        return True
+
+    def _recovery(self, plane, config) -> LiveRecovery:
+        args = self.args
+        if not Path(args.weights).resolve().is_file():
+            raise ValueError("reconexão exige pesos locais existentes em --weights")
+        return LiveRecovery(
+            capture_factory=_capture_factory(args),
+            detector_factory=_recovery_detector(args),
+            session_factory=lambda log: _live_session(args, plane, config, log, self.journal),
+            journal=self.journal,
+            painel=self.painel,
+            health=self.health,
+            stop=self.parar,
+            policy=RecoveryPolicy(
+                args.reconnect_attempts,
+                args.reconnect_backoff,
+                args.reconnect_max_backoff,
+                args.reconnect_close_timeout,
+            ),
+            event_tail=args.event_tail,
+            on_session=self.servidor.set_session,
+            escala_uniforme=args.metres_per_pixel is not None,
+        )
+
+    def abre_fonte(self) -> bool:
+        """Arquivo ou câmera (sem reconexão); False já liberou e avisou."""
+        try:
+            self.quadros, self.camera = (
+                (None, None)
+                if self.reconnect
+                else _fonte(self.args, self.parar, source_health=self.health, perfil=self.perfil)
+            )
+        except ValueError as erro:
+            if self.journal is not None:
+                self.journal.close(reason="initialization_failed")
+            print(erro, file=sys.stderr)
+            self.servidor.server_close()
+            return False
+        return True
+
+    def executa(self) -> None:
+        """Processa até a fonte acabar e mantém a tela no ar até o Ctrl+C."""
+        args, health = self.args, self.health
+        if self.recovery is not None:
+            self.recovery.run()
+            print("fonte encerrada; estado de reconexão disponível na tela. Ctrl+C encerra.")
+        else:
+            processa(
+                self.quadros,
+                detector_yolo(args.weights, min_confidence=args.min_confidence),
+                self.sessao,
+                self.painel,
+                parar=self.parar,
+                escala_uniforme=args.metres_per_pixel is not None,
+                source_health=health,
+                capture_time=self.camera.received_at if self.camera is not None else None,
+            )
+        if self.journal is not None and self.recovery is None:
+            source = health.snapshot()
+            interrupted = source["state"] == "interrupted"
+            self.journal.finish_segment(
+                interrupted=interrupted, reason=source["reason"] if interrupted else "end_of_file"
+            )
+        if self.recovery is None:
+            self._fecha_camera_e_relata()
+        while True:
+            time.sleep(1.0)  # Event.wait sem prazo não acorda com Ctrl+C no Windows
+
+    def _fecha_camera_e_relata(self) -> None:
+        camera = self.camera
+        if camera is not None:
+            camera.close(reason=self.health.snapshot()["reason"] or "read_failed")
+            if not camera.wait_closed(1.0):
+                print("liberação da captura não confirmada", file=sys.stderr)
+        _relata_fim(self.sessao, camera)
+
+    def encerra(self, log) -> None:
+        self.parar.set()
+        camera = self.camera
+        if camera is not None:
+            camera.close()
+            if not camera.wait_closed(1.0):
+                print("liberação da captura não confirmada", file=sys.stderr)
+        self.health.finish("stopped", "user_stop")
+        if log is not None:
+            emite("fim", **self.perfil.snapshot())
+            desliga(log)
+        try:
+            self.servidor.encerra()
+        finally:
+            if self.journal is not None:
+                self.journal.close()
+
+
 def main() -> int:
     args = _argumentos()
     parar = threading.Event()
     _, ao_vivo = fonte_de(args.fonte)
     health = SourceHealth("live" if ao_vivo else "file", stale_after_s=args.source_timeout)
-    journal = None
-    servidor = None
-    recovery = None
-    reconnect = getattr(args, "reconnect_attempts", 0) > 0
-    try:
-        config = load_config(args.config) if args.config else Config()
-        plane = plane_from(args.calibration, args.metres_per_pixel)
-        sessao, journal = _session(args, plane, config)
-        perfil = PerfilEstagios()
-        painel = Painel(
-            perfil=perfil,
-            source_health=health,
-            journal_status=lambda: _journal_status(
-                journal, recovery.session if recovery and recovery.session else sessao
-            ),
-            recovery_status=lambda: recovery.snapshot() if recovery else None,
-        )
-        servidor = _servidor(args, painel, sessao)
-        if reconnect:
-            if not Path(args.weights).resolve().is_file():
-                raise ValueError("reconexão exige pesos locais existentes em --weights")
-            recovery = LiveRecovery(
-                capture_factory=_capture_factory(args),
-                detector_factory=_recovery_detector(args),
-                session_factory=lambda log: _live_session(args, plane, config, log, journal),
-                journal=journal,
-                painel=painel,
-                health=health,
-                stop=parar,
-                policy=RecoveryPolicy(
-                    args.reconnect_attempts,
-                    args.reconnect_backoff,
-                    args.reconnect_max_backoff,
-                    args.reconnect_close_timeout,
-                ),
-                event_tail=args.event_tail,
-                on_session=servidor.set_session,
-                escala_uniforme=args.metres_per_pixel is not None,
-            )
-            servidor.set_session(None)
-    except (ValueError, OSError) as erro:  # ssl.SSLError é OSError
-        if servidor is not None:
-            servidor.server_close()
-        if journal is not None:
-            journal.close(reason="initialization_failed")
-        print(erro, file=sys.stderr)
+    execucao = _Execucao(args, parar, health)
+    if not execucao.monta() or not execucao.abre_fonte():
         return 1
-    try:
-        quadros, camera = (
-            (None, None) if reconnect else _fonte(args, parar, source_health=health, perfil=perfil)
-        )
-    except ValueError as erro:
-        if journal is not None:
-            journal.close(reason="initialization_failed")
-        print(erro, file=sys.stderr)
-        servidor.server_close()
-        return 1
-
+    servidor = execucao.servidor
     threading.Thread(target=servidor.serve_forever, daemon=True, name="servidor").start()
     _anuncia(args, servidor, ao_vivo=ao_vivo)
     log = (
-        _log_operacional(args, perfil, parar, ao_vivo) if getattr(args, "log_json", False) else None
+        _log_operacional(args, execucao.perfil, parar, ao_vivo)
+        if getattr(args, "log_json", False)
+        else None
     )
 
     try:
-        if recovery is not None:
-            recovery.run()
-            print("fonte encerrada; estado de reconexão disponível na tela. Ctrl+C encerra.")
-        else:
-            processa(
-                quadros,
-                detector_yolo(args.weights, min_confidence=args.min_confidence),
-                sessao,
-                painel,
-                parar=parar,
-                escala_uniforme=args.metres_per_pixel is not None,
-                source_health=health,
-                capture_time=camera.received_at if camera is not None else None,
-            )
-        if journal is not None and recovery is None:
-            source = health.snapshot()
-            interrupted = source["state"] == "interrupted"
-            journal.finish_segment(
-                interrupted=interrupted, reason=source["reason"] if interrupted else "end_of_file"
-            )
-        if recovery is None:
-            if camera is not None:
-                camera.close(reason=health.snapshot()["reason"] or "read_failed")
-                if not camera.wait_closed(1.0):
-                    print("liberação da captura não confirmada", file=sys.stderr)
-            _relata_fim(sessao, camera)
-        while True:
-            time.sleep(1.0)  # Event.wait sem prazo não acorda com Ctrl+C no Windows
+        execucao.executa()
     except KeyboardInterrupt:
         print("\nencerrando...")
     except Exception:
-        if journal is not None:
-            journal.finish_segment(interrupted=True, reason="processing_exception")
-        if sessao.retention_status()["state"] == "failed":
+        if execucao.journal is not None:
+            execucao.journal.finish_segment(interrupted=True, reason="processing_exception")
+        if execucao.sessao.retention_status()["state"] == "failed":
             print("falha no arquivo terminal; processamento encerrado", file=sys.stderr)
             return 1
         raise
     finally:
-        parar.set()
-        if camera is not None:
-            camera.close()
-            if not camera.wait_closed(1.0):
-                print("liberação da captura não confirmada", file=sys.stderr)
-        health.finish("stopped", "user_stop")
-        if log is not None:
-            emite("fim", **perfil.snapshot())
-            desliga(log)
-        try:
-            servidor.encerra()
-        finally:
-            if journal is not None:
-                journal.close()
+        execucao.encerra(log)
     return 0
 
 
