@@ -285,6 +285,14 @@ class _Atendente(BaseHTTPRequestHandler):
 
     do_PUT = do_PATCH = do_DELETE = _metodo_sem_rota
 
+    def _metodo_da_base(self) -> None:
+        """HEAD e OPTIONS seguem sem suporte: o mesmo 501 da classe base (que
+        omite o corpo no HEAD), só que lendo antes o corpo que o pedido anunciou."""
+        self._descarta_corpo()
+        self.send_error(501, f"Unsupported method ({self.command!r})")
+
+    do_HEAD = do_OPTIONS = _metodo_da_base
+
     def do_GET(self) -> None:
         # GET com corpo é raro, mas a conexão fecha depois da resposta: corpo
         # não lido vira RST no Windows e a resposta já enviada se perde.
