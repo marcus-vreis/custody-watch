@@ -109,3 +109,23 @@ def test_frame_sem_jpeg_no_tar_mantem_as_caixas_sem_aparencia(root):
 
     assert [d.track_id for d in frames[1.0]] == [1]
     assert frames[1.0][0].appearance is None
+
+
+def test_jpeg_corrompido_mantem_as_caixas_sem_aparencia_e_nao_afeta_os_outros(root):
+    corrompido = b"isto nao e um jpeg valido" * 8
+    assert cv2.imdecode(np.frombuffer(corrompido, np.uint8), cv2.IMREAD_COLOR) is None
+    archive = root / SCENARIO / f"{SCENARIO}_jpg.tar.gz"
+    with tarfile.open(archive, "r:gz") as tar:
+        valido = tar.extractfile("LeftBag/frame0000.JPG").read()
+    members = {"LeftBag/frame0000.JPG": valido, "LeftBag/frame0025.jpg": corrompido}
+    with tarfile.open(archive, "w:gz") as tar:
+        for name, data in members.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+
+    frames = dict(load_clip(root, SCENARIO, with_appearance=True))
+
+    assert [(d.track_id, d.cls, d.appearance) for d in frames[1.0]] == [(1, "person", None)]
+    assert frames[1.0][0].bbox == (20.0, 10.0, 40.0, 50.0)
+    assert _by_track(frames[0.0])[1].appearance is not None
