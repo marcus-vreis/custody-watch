@@ -860,9 +860,7 @@ class _Session:
         if not cobre(self.t - bag.moved_since, self.config.custody.carry_confirm_s):
             return True
 
-        palpite = self.palpite is not None and carrier is not None
-        if not perto and self.palpite is Ablation.NO_P3_WITHIN_RADIUS:
-            palpite = False  # ninguém no raio: nenhum candidato que o sistema reconheça
+        palpite = self._palpite_ao_levar(carrier, perto)
         if not perto and not palpite:
             # Bagagem que anda sozinha é mais provavelmente artefato de
             # projeção que bagagem levitando. P3 manda suprimir o alerta — mas
@@ -886,6 +884,13 @@ class _Session:
         if flag is not None:
             self.flags.add(flag)
         return True
+
+    def _palpite_ao_levar(self, carrier: Observation | None, perto: bool) -> bool:
+        """Se a ablação de P3 manda chutar quem levou, em vez de suprimir."""
+        palpite = self.palpite is not None and carrier is not None
+        if not perto and self.palpite is Ablation.NO_P3_WITHIN_RADIUS:
+            palpite = False  # ninguém no raio: nenhum candidato que o sistema reconheça
+        return palpite
 
     def _strong_owner_in_reach(
         self, bag: Bag, observation: Observation, people: list[Observation]
