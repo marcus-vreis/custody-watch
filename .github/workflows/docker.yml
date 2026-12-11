@@ -43,6 +43,13 @@ jobs:
           # comprimido); `docker image ls` mostra as colunas rotuladas.
           docker image ls custody-watch:ci | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # O tracker do Ultralytics (bytetrack.yaml) importa lap no import de matching.py;
+      # sem ele na imagem, cai sem rede ou faz pip install em tempo de execução (#216).
+      - name: tracker sem rede nem instalação em tempo de execução
+        run: |
+          docker run --rm --network none -e YOLO_AUTOINSTALL=False --entrypoint python \
+            custody-watch:ci -c "import lap, numpy as np; from ultralytics.trackers.utils import matching; print('lap', lap.__version__, matching.linear_assignment(np.array([[0.1, 0.9], [0.8, 0.2]]), thresh=0.5))"
+
       - name: healthcheck do demo
         run: |
           docker run -d --name demo custody-watch:ci
