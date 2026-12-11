@@ -53,7 +53,12 @@ from custody_watch.calibration import plane_from
 from custody_watch.config import Config, load_config
 from custody_watch.event_journal import JournalWriter
 from custody_watch.events import EventLog
-from custody_watch.live_recovery import DEFAULT_CLOSE_TIMEOUT_S, LiveRecovery, RecoveryPolicy
+from custody_watch.live_recovery import (
+    DEFAULT_CAPTURE_TIMEOUT_S,
+    LiveRecovery,
+    RecoveryPolicy,
+    close_timeout_for,
+)
 from custody_watch.log_estruturado import desliga, emite, liga
 from custody_watch.orchestrator import LiveSession
 from custody_watch.painel import Painel
@@ -233,15 +238,24 @@ def _argumentos() -> argparse.Namespace:
         help="teto da espera exponencial em segundos",
     )
     parser.add_argument(
+        "--capture-timeout",
+        type=_positive_timeout,
+        default=DEFAULT_CAPTURE_TIMEOUT_S,
+        help="segundos máximos para abrir e para ler cada quadro de uma fonte de rede "
+        "na reconexão (OpenCV/FFmpeg); sem isso uma fonte inalcançável prende o open "
+        "por ~90 s. Não vale para arquivo nem câmera local (índice)",
+    )
+    parser.add_argument(
         "--reconnect-close-timeout",
         type=_positive_timeout,
-        default=DEFAULT_CLOSE_TIMEOUT_S,
+        default=None,
         help="prazo em segundos para confirmar o release da captura anterior; sem "
-        "confirmação não reconecta. O default (120 s) fica acima do pior caso medido "
-        "de abertura de fonte inalcançável no OpenCV/FFmpeg (89,9 s); com a captura "
-        "presa, Ctrl+C espera até este prazo",
+        "confirmação não reconecta. Default: 2 x --capture-timeout + 10 s (30 s com o "
+        "default); com a captura presa, Ctrl+C espera até este prazo",
     )
     args = parser.parse_args()
+    if args.reconnect_close_timeout is None:
+        args.reconnect_close_timeout = close_timeout_for(args.capture_timeout)
     if args.journal_fsync and args.journal_dir is None:
         parser.error("--journal-fsync exige --journal-dir")
     if args.archive_terminal_bags and args.journal_dir is None:
@@ -326,12 +340,24 @@ def _recovery_detector(args):
     return create
 
 
+def _capture_params(target: int | str, timeout_s: float) -> list[int]:
+    """Pares (propriedade, valor) de open/read para uma fonte de rede; vazio
+    para índice de câmera local, que não tem handshake de rede."""
+    if not isinstance(target, str):
+        return []
+    ms = max(1, round(timeout_s * 1000))
+    return [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, ms, cv2.CAP_PROP_READ_TIMEOUT_MSEC, ms]
+
+
 def _capture_factory(args):
     target, _ = fonte_de(args.fonte)
+    params = _capture_params(target, getattr(args, "capture_timeout", DEFAULT_CAPTURE_TIMEOUT_S))
 
     def create():
         # A CameraAoVivo é dona do release, inclusive de uma abertura malsucedida.
-        return cv2.VideoCapture(target)
+        if not params:
+            return cv2.VideoCapture(target)
+        return cv2.VideoCapture(target, cv2.CAP_FFMPEG, params)
 
     return create
 

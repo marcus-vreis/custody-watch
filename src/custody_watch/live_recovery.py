@@ -17,13 +17,34 @@ from .terminal_bag_archive import TerminalArchiveUnavailable
 # Próximo passo do supervisor depois de cada conexão.
 _DONE, _STOP, _RETRY = "done", "stop", "retry"
 
-# Prazo para o release nativo confirmar. O projeto não configura timeout do OpenCV,
-# então vale o do backend FFmpeg: medido em 2026-12-11 (cv2 5.0.0.93, Windows),
-# VideoCapture("http://10.255.255.1:81/x") sem opção leva 89,9 s para desistir
-# (duas execuções: 89,88 s e 89,86 s; 3 conexões de ~30 s). 120 s = pior caso
-# medido + ~33 % de margem. O release só roda depois que o open/read nativo volta.
-# Custo: com a captura presa, parar/Ctrl+C espera até este prazo.
-DEFAULT_CLOSE_TIMEOUT_S = 120.0
+# Limite de abertura e de leitura da captura de rede no OpenCV/FFmpeg
+# (CAP_PROP_OPEN_TIMEOUT_MSEC / CAP_PROP_READ_TIMEOUT_MSEC). Sem ele o open de uma
+# fonte inalcançável levou 89,9 s e uma leitura parada 30 s (medido em 2026-12-11,
+# cv2 5.0.0 / FFmpeg 61.7, Windows). 10 s cobre o handshake de RTSP/HTTP de uma
+# câmera saudável com folga e mantém o pior caso de parada curto.
+DEFAULT_CAPTURE_TIMEOUT_S = 10.0
+
+# Prazo de margem sobre as chamadas nativas, fora do controle do limite acima
+# (resolução de nome, fechamento do socket, agendamento da thread).
+CLOSE_TIMEOUT_MARGIN_S = 10.0
+
+
+def close_timeout_for(capture_timeout_s: float) -> float:
+    """Prazo do release derivado do limite da captura.
+
+    A chamada nativa que pode estar presa é um open ou um read, cada um limitado
+    a `capture_timeout_s`; o release só roda quando ela volta. Dois limites cobrem
+    um read que expira logo antes de o open seguinte começar, e a margem fixa
+    cobre o que o limite não alcança. Quem baixar um sem o outro quebra
+    `tests/test_live_recovery.py`.
+    """
+    return 2 * capture_timeout_s + CLOSE_TIMEOUT_MARGIN_S
+
+
+# O release nativo só roda depois que o open/read nativo volta; com a captura
+# presa, parar/Ctrl+C espera até este prazo. Era 120 s (pior caso de open sem
+# limite, 89,9 s) antes de a fábrica de captura passar o limite ao OpenCV.
+DEFAULT_CLOSE_TIMEOUT_S = close_timeout_for(DEFAULT_CAPTURE_TIMEOUT_S)
 
 
 @dataclass(frozen=True)
