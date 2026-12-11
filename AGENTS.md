@@ -24,6 +24,8 @@ $env:PYTHONPATH = Join-Path (Get-Location).Path 'src'
 
 - Execute no worktree alvo e confira se `__file__` aponta para seu `src`;
   a instalação editable compartilhada pode apontar para o checkout principal.
+- Em worktree, o hook de pre-commit usa o `python` do PATH: ponha `<repo>\.venv\Scripts` no PATH e
+  `PYTHONPATH` ABSOLUTO para o `src` do worktree antes de commitar (relativo quebra testes de CLI).
 - No Windows, passe globs ao filtro: `rg -g 'multicamera.*' src/custody_watch/assets`.
 
 ## Mudanças e verificação

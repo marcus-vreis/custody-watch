@@ -48,7 +48,7 @@ def test_captura_que_nao_abriu_e_liberada_e_erro_nao_vaza_url(monkeypatch):
             self.released = True
 
     capture = FailedCapture()
-    monkeypatch.setattr(serve.cv2, "VideoCapture", lambda _: capture)
+    monkeypatch.setattr(serve.cv2, "VideoCapture", lambda *_: capture)
     args = argparse.Namespace(fonte="rtsp://usuario:senha-teste@camera.local/video", passo=1)
 
     with pytest.raises(ValueError) as error:
@@ -422,3 +422,57 @@ def test_params_de_timeout_nao_atrapalham_arquivo_de_video_real(tmp_path):
         frames += 1
     capture.release()
     assert frames == 5
+
+
+class _CapturaFalsa:
+    def isOpened(self):
+        return True
+
+    def read(self):
+        return False, None
+
+    def release(self):
+        pass
+
+
+def test_open_inicial_de_rede_recebe_os_mesmos_timeouts_da_reconexao(monkeypatch):
+    calls = []
+    monkeypatch.setattr(serve.cv2, "VideoCapture", lambda *a: calls.append(a) or _CapturaFalsa())
+    args = argparse.Namespace(fonte="rtsp://camera.local/video", passo=1, capture_timeout=2.5)
+
+    serve._fonte(args, threading.Event())[1].close()
+    serve._capture_factory(args)()
+
+    assert len(calls) == 2
+    assert calls[0] == calls[1]
+    assert calls[0][1] == serve.cv2.CAP_FFMPEG
+    assert calls[0][2] == [
+        serve.cv2.CAP_PROP_OPEN_TIMEOUT_MSEC,
+        2500,
+        serve.cv2.CAP_PROP_READ_TIMEOUT_MSEC,
+        2500,
+    ]
+
+
+def test_open_inicial_de_camera_local_nao_recebe_timeout(monkeypatch):
+    calls = []
+    monkeypatch.setattr(serve.cv2, "VideoCapture", lambda *a: calls.append(a) or _CapturaFalsa())
+    args = argparse.Namespace(fonte="0", passo=1, capture_timeout=2.5)
+
+    serve._fonte(args, threading.Event())[1].close()
+
+    assert calls == [(0,)]
+
+
+def test_open_inicial_de_arquivo_nao_abre_captura_de_rede(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(serve.cv2, "VideoCapture", lambda *a: calls.append(a) or _CapturaFalsa())
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"")
+    args = argparse.Namespace(fonte=str(video), passo=1, capture_timeout=2.5)
+
+    quadros, camera = serve._fonte(args, threading.Event())
+
+    assert camera is None
+    assert calls == []
+    assert hasattr(quadros, "__next__")
