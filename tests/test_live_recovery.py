@@ -6,11 +6,11 @@ import time
 import numpy as np
 import pytest
 
-from custody_watch.aovivo import PermanentSourceError
+from custody_watch.aovivo import CameraAoVivo, PermanentSourceError
 from custody_watch.config import Config
 from custody_watch.event_journal import JournalWriter
 from custody_watch.journal_reader import iter_journal
-from custody_watch.live_recovery import LiveRecovery, RecoveryPolicy
+from custody_watch.live_recovery import DEFAULT_CLOSE_TIMEOUT_S, LiveRecovery, RecoveryPolicy
 from custody_watch.orchestrator import LiveSession
 from custody_watch.painel import Painel
 from custody_watch.perfil import PerfilEstagios
@@ -346,3 +346,64 @@ def test_evento_real_interrompe_backoff_longo(tmp_path):
 def test_policy_recusa_limites_invalidos(kwargs):
     with pytest.raises(ValueError):
         RecoveryPolicy(**kwargs)
+
+
+def _slow_close(monkeypatch, close_s):
+    """Modela um release nativo que leva close_s, sem dormir: só decide pelo prazo."""
+    waited = []
+    real = CameraAoVivo.wait_closed
+
+    def fake(self, timeout):
+        waited.append(timeout)
+        real(self, 1.0)  # a captura de teste solta na hora; só o prazo é simulado
+        return close_s <= timeout
+
+    monkeypatch.setattr(CameraAoVivo, "wait_closed", fake)
+    return waited
+
+
+def test_fechamento_lento_dentro_do_default_segue_o_backoff(tmp_path, monkeypatch):
+    # 5 s: mais que o 1 s antigo (cleanup_unconfirmed na 1ª tentativa), menos que o default.
+    waited = _slow_close(monkeypatch, 5.0)
+    calls = []
+    recovery, writer, _ = build(
+        tmp_path,
+        lambda: calls.append(1) or Capture(),
+        policy=RecoveryPolicy(attempts=2, backoff_s=0.001),
+        wait=lambda _delay: False,
+    )
+    try:
+        recovery.run()
+    finally:
+        writer.close()
+    status = recovery.snapshot()
+    assert (status["state"], status["reason"], status["retries"]) == (
+        "exhausted",
+        "read_failed",
+        2,
+    )
+    assert len(calls) == 3
+    assert set(waited) == {RecoveryPolicy().close_timeout_s}
+
+
+def test_close_timeout_explicito_continua_valendo(tmp_path, monkeypatch):
+    _slow_close(monkeypatch, 5.0)
+    calls = []
+    recovery, writer, _ = build(
+        tmp_path,
+        lambda: calls.append(1) or Capture(),
+        policy=RecoveryPolicy(attempts=2, backoff_s=0.001, close_timeout_s=1.0),
+        wait=lambda _delay: False,
+    )
+    try:
+        recovery.run()
+    finally:
+        writer.close()
+    assert recovery.snapshot()["reason"] == "cleanup_unconfirmed"
+    assert calls == [1]
+
+
+def test_default_do_close_timeout_cobre_o_pior_caso_medido_do_opencv():
+    # 89,9 s: abertura de fonte inalcançável com cv2 5.0.0.93 (ver live_recovery.py).
+    assert RecoveryPolicy().close_timeout_s == DEFAULT_CLOSE_TIMEOUT_S == 120.0
+    assert DEFAULT_CLOSE_TIMEOUT_S > 89.9

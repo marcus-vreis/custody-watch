@@ -182,8 +182,13 @@ weights file (no automatic download during a retry):
 `--reconnect-backoff` starts the exponential wait (default 1 s), capped by
 `--reconnect-max-backoff` (30 s). The retry budget applies to each interruption;
 publishing a frame from the new segment renews it. Cancellation interrupts capture
-waiting and backoff. `--reconnect-close-timeout` (1 s) bounds waiting for the old
-capture thread to release its resource. If native open/read/release is still
+waiting and backoff. `--reconnect-close-timeout` (120 s) bounds waiting for the old
+capture thread to release its resource. The default sits above the worst case
+measured for OpenCV/FFmpeg opening an unreachable source (89.9 s, cv2 5.0.0.93 on
+Windows; the project sets no OpenCV timeout), so a dead source reaches the backoff
+instead of failing with `cleanup_unconfirmed`. With the capture stuck, Ctrl+C or a
+stop request waits up to this long for the release; pass a smaller value to trade
+reconnection for faster shutdown. If native open/read/release is still
 blocked, the supervisor fails visibly and opens no replacement. It cannot forcibly
 cancel native backend calls. Exhaustion, permanent errors declared by the factory,
 processing failures and journal failures remain visible. OpenCV authentication
