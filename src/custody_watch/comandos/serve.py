@@ -242,8 +242,8 @@ def _argumentos() -> argparse.Namespace:
         type=_positive_timeout,
         default=DEFAULT_CAPTURE_TIMEOUT_S,
         help="segundos máximos para abrir e para ler cada quadro de uma fonte de rede "
-        "na reconexão (OpenCV/FFmpeg); sem isso uma fonte inalcançável prende o open "
-        "por ~90 s. Não vale para arquivo nem câmera local (índice)",
+        "no open inicial e na reconexão (OpenCV/FFmpeg); sem isso uma fonte "
+        "inalcançável prende o open por ~90 s. Não vale para arquivo nem câmera local (índice)",
     )
     parser.add_argument(
         "--reconnect-close-timeout",
@@ -349,17 +349,19 @@ def _capture_params(target: int | str, timeout_s: float) -> list[int]:
     return [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, ms, cv2.CAP_PROP_READ_TIMEOUT_MSEC, ms]
 
 
+def _abre_captura(args, target: int | str):
+    """Único ponto que abre a captura ao vivo (open inicial e reconexão), para os
+    dois caminhos aplicarem o mesmo limite de rede. A CameraAoVivo é dona do
+    release, inclusive de uma abertura malsucedida."""
+    params = _capture_params(target, getattr(args, "capture_timeout", DEFAULT_CAPTURE_TIMEOUT_S))
+    if not params:
+        return cv2.VideoCapture(target)
+    return cv2.VideoCapture(target, cv2.CAP_FFMPEG, params)
+
+
 def _capture_factory(args):
     target, _ = fonte_de(args.fonte)
-    params = _capture_params(target, getattr(args, "capture_timeout", DEFAULT_CAPTURE_TIMEOUT_S))
-
-    def create():
-        # A CameraAoVivo é dona do release, inclusive de uma abertura malsucedida.
-        if not params:
-            return cv2.VideoCapture(target)
-        return cv2.VideoCapture(target, cv2.CAP_FFMPEG, params)
-
-    return create
+    return lambda: _abre_captura(args, target)
 
 
 def _servidor(args: argparse.Namespace, painel: Painel, sessao: LiveSession) -> Servidor:
@@ -392,7 +394,7 @@ def _fonte(args: argparse.Namespace, parar: threading.Event, source_health=None,
 
     if args.passo != 1:
         raise ValueError("--passo só vale para arquivo: câmera já descarta o que não dá tempo")
-    captura = cv2.VideoCapture(alvo)
+    captura = _abre_captura(args, alvo)
     if not captura.isOpened():
         captura.release()
         raise ValueError(f"não foi possível abrir a câmera {_source_label(str(alvo))}")

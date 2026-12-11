@@ -183,7 +183,8 @@ weights file (no automatic download during a retry):
 `--reconnect-max-backoff` (30 s). The retry budget applies to each interruption;
 publishing a frame from the new segment renews it. Cancellation interrupts capture
 waiting and backoff. `--capture-timeout` (10 s) caps how long OpenCV/FFmpeg may
-spend opening and reading a network source (`CAP_PROP_OPEN_TIMEOUT_MSEC` and
+spend opening and reading a network source, on the first open and on every
+reconnection (`CAP_PROP_OPEN_TIMEOUT_MSEC` and
 `CAP_PROP_READ_TIMEOUT_MSEC`); it does not apply to a local camera index or a
 video file. Without it, opening an unreachable source took 89.9 s and a stalled
 stream 30 s (cv2 5.0.0 on Windows). Raise it for slow links; a very low value can
