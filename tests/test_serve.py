@@ -10,6 +10,7 @@ import pytest
 
 from custody_watch.acesso import TOKEN_ENV
 from custody_watch.comandos import serve as comandos_serve
+from custody_watch.live_recovery import DEFAULT_CLOSE_TIMEOUT_S
 from custody_watch.painel import Painel
 
 serve = comandos_serve
@@ -322,3 +323,10 @@ def test_log_operacional_emite_inicio_latencia_e_so_numeros(monkeypatch):
     assert linhas[0]["evento"] == "inicio" and linhas[0]["ao_vivo"] is True
     assert any(x["evento"] == "latencia" and x["janela_quadros"] == 1 for x in linhas)
     assert "rtsp" not in saida.getvalue() and "senha" not in saida.getvalue()
+
+
+def test_reconnect_close_timeout_default_e_o_da_politica_e_flag_explicita_vence(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["serve.py", "0"])
+    assert serve._argumentos().reconnect_close_timeout == DEFAULT_CLOSE_TIMEOUT_S
+    monkeypatch.setattr(sys, "argv", ["serve.py", "0", "--reconnect-close-timeout", "2.5"])
+    assert serve._argumentos().reconnect_close_timeout == 2.5

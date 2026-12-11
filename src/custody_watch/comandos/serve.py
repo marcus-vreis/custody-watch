@@ -53,7 +53,7 @@ from custody_watch.calibration import plane_from
 from custody_watch.config import Config, load_config
 from custody_watch.event_journal import JournalWriter
 from custody_watch.events import EventLog
-from custody_watch.live_recovery import LiveRecovery, RecoveryPolicy
+from custody_watch.live_recovery import DEFAULT_CLOSE_TIMEOUT_S, LiveRecovery, RecoveryPolicy
 from custody_watch.log_estruturado import desliga, emite, liga
 from custody_watch.orchestrator import LiveSession
 from custody_watch.painel import Painel
@@ -235,8 +235,11 @@ def _argumentos() -> argparse.Namespace:
     parser.add_argument(
         "--reconnect-close-timeout",
         type=_positive_timeout,
-        default=1.0,
-        help="prazo para confirmar release; sem confirmação não reconecta",
+        default=DEFAULT_CLOSE_TIMEOUT_S,
+        help="prazo em segundos para confirmar o release da captura anterior; sem "
+        "confirmação não reconecta. O default (120 s) fica acima do pior caso medido "
+        "de abertura de fonte inalcançável no OpenCV/FFmpeg (89,9 s); com a captura "
+        "presa, Ctrl+C espera até este prazo",
     )
     args = parser.parse_args()
     if args.journal_fsync and args.journal_dir is None:

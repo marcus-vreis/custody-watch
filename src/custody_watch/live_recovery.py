@@ -17,13 +17,21 @@ from .terminal_bag_archive import TerminalArchiveUnavailable
 # Próximo passo do supervisor depois de cada conexão.
 _DONE, _STOP, _RETRY = "done", "stop", "retry"
 
+# Prazo para o release nativo confirmar. O projeto não configura timeout do OpenCV,
+# então vale o do backend FFmpeg: medido em 2026-12-11 (cv2 5.0.0.93, Windows),
+# VideoCapture("http://10.255.255.1:81/x") sem opção leva 89,9 s para desistir
+# (duas execuções: 89,88 s e 89,86 s; 3 conexões de ~30 s). 120 s = pior caso
+# medido + ~33 % de margem. O release só roda depois que o open/read nativo volta.
+# Custo: com a captura presa, parar/Ctrl+C espera até este prazo.
+DEFAULT_CLOSE_TIMEOUT_S = 120.0
+
 
 @dataclass(frozen=True)
 class RecoveryPolicy:
     attempts: int = 3
     backoff_s: float = 1.0
     max_backoff_s: float = 30.0
-    close_timeout_s: float = 1.0
+    close_timeout_s: float = DEFAULT_CLOSE_TIMEOUT_S
 
     def __post_init__(self):
         if type(self.attempts) is not int or self.attempts < 0:
