@@ -106,6 +106,40 @@ def test_requirements_nao_leva_torch_nem_cuda():
     assert not {n for n in nomes if GERADOR.EXCLUIDOS.match(n)}
 
 
+def test_lap_do_tracker_e_dependencia_declarada_travada_e_com_hash(lock):
+    """O tracker do Ultralytics (`bytetrack.yaml`) importa `lap` (#216).
+
+    Fora do lock, a imagem cai com ModuleNotFoundError sem rede ou o Ultralytics faz
+    `pip install lap>=0.5.12` em tempo de execução, sem hash.
+    """
+    projeto = tomllib.loads((RAIZ / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    declaradas = {
+        _nome(re.split(r"[<>=!~;\[\s]", d, maxsplit=1)[0]): d for d in projeto["dependencies"]
+    }
+    assert "ultralytics" in declaradas
+    assert re.fullmatch(r"lap\s*>=\s*0\.5\.12", declaradas.get("lap", "")), declaradas.get("lap")
+
+    assert "lap" in {_nome(d["name"]) for d in lock["custody-watch"]["dependencies"]}
+    assert "lap" in lock
+
+    requisitos = {n: (v, h) for n, v, h in _le_requisitos(DOCKER / "requirements.txt")}
+    assert "lap" in requisitos, "lap fora de docker/requirements.txt"
+    versao, hashes = requisitos["lap"]
+    assert versao == lock["lap"]["version"]
+    assert hashes
+
+
+def test_lap_tem_roda_para_as_plataformas_suportadas(lock):
+    """A imagem instala com PIP_ONLY_BINARY=:all:; sdist exigiria compilador."""
+    assert "lap" in lock, "lap fora do uv.lock"
+    rodas = [w["url"].rsplit("/", 1)[1] for w in lock["lap"].get("wheels", [])]
+    for python in ("cp311", "cp312"):
+        for plataforma in (r"manylinux\S*x86_64", r"win_amd64"):
+            assert any(
+                re.search(rf"-{python}-{python}-\S*{plataforma}\S*\.whl$", r) for r in rodas
+            ), f"lap {lock['lap']['version']} sem roda {python} {plataforma}"
+
+
 def test_torch_cpu_tem_a_versao_do_lock_e_um_hash_cada(lock):
     itens = _le_requisitos(DOCKER / "requirements-torch-cpu.txt")
 
