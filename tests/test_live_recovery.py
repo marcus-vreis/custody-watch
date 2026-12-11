@@ -10,7 +10,14 @@ from custody_watch.aovivo import CameraAoVivo, PermanentSourceError
 from custody_watch.config import Config
 from custody_watch.event_journal import JournalWriter
 from custody_watch.journal_reader import iter_journal
-from custody_watch.live_recovery import DEFAULT_CLOSE_TIMEOUT_S, LiveRecovery, RecoveryPolicy
+from custody_watch.live_recovery import (
+    CLOSE_TIMEOUT_MARGIN_S,
+    DEFAULT_CAPTURE_TIMEOUT_S,
+    DEFAULT_CLOSE_TIMEOUT_S,
+    LiveRecovery,
+    RecoveryPolicy,
+    close_timeout_for,
+)
 from custody_watch.orchestrator import LiveSession
 from custody_watch.painel import Painel
 from custody_watch.perfil import PerfilEstagios
@@ -363,7 +370,7 @@ def _slow_close(monkeypatch, close_s):
 
 
 def test_fechamento_lento_dentro_do_default_segue_o_backoff(tmp_path, monkeypatch):
-    # 5 s: mais que o 1 s antigo (cleanup_unconfirmed na 1ª tentativa), menos que o default.
+    # 5 s: mais que o 1 s antigo (cleanup_unconfirmed na 1ª tentativa), menos que o default (30 s).
     waited = _slow_close(monkeypatch, 5.0)
     calls = []
     recovery, writer, _ = build(
@@ -403,7 +410,11 @@ def test_close_timeout_explicito_continua_valendo(tmp_path, monkeypatch):
     assert calls == [1]
 
 
-def test_default_do_close_timeout_cobre_o_pior_caso_medido_do_opencv():
-    # 89,9 s: abertura de fonte inalcançável com cv2 5.0.0.93 (ver live_recovery.py).
-    assert RecoveryPolicy().close_timeout_s == DEFAULT_CLOSE_TIMEOUT_S == 120.0
-    assert DEFAULT_CLOSE_TIMEOUT_S > 89.9
+def test_default_do_close_timeout_e_derivado_do_limite_da_captura():
+    # Quebra se alguém baixar o limite da captura sem baixar o prazo do release
+    # (ou o contrário): o release só roda depois que o open/read nativo volta, e cada
+    # um é limitado a DEFAULT_CAPTURE_TIMEOUT_S (medido em serve; ver live_recovery.py).
+    assert RecoveryPolicy().close_timeout_s == DEFAULT_CLOSE_TIMEOUT_S
+    assert close_timeout_for(DEFAULT_CAPTURE_TIMEOUT_S) == DEFAULT_CLOSE_TIMEOUT_S
+    assert DEFAULT_CLOSE_TIMEOUT_S == 2 * DEFAULT_CAPTURE_TIMEOUT_S + CLOSE_TIMEOUT_MARGIN_S
+    assert close_timeout_for(30.0) > close_timeout_for(5.0) > 5.0
