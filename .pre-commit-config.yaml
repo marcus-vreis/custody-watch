@@ -30,7 +30,10 @@ repos:
     hooks:
       - id: pytest
         name: pytest
-        entry: python -m pytest -q
+        # -X faulthandler: o pytest desliga o faulthandler antes de o interpretador
+        # finalizar; ligado por fora, uma falha nativa depois do relatório deixa a
+        # pilha de todas as threads no stderr (#205).
+        entry: python -X faulthandler -m pytest -q
         language: system
         pass_filenames: false
         always_run: true
