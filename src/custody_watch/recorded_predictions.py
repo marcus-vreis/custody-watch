@@ -8,7 +8,6 @@ configuração e calibração precisam estar disponíveis e bater com seus hashe
 from __future__ import annotations
 
 import hashlib
-import json
 import math
 import re
 from collections.abc import Iterator
@@ -21,6 +20,7 @@ from .calibration import load_calibration
 from .config import Config, load_config
 from .events import EventKind
 from .ground_plane import GroundPlane
+from .json_entrada import carrega_json
 from .reid import Appearance
 from .tracking import TrackedDetection
 from .types import BAG_CLASSES, PERSON_CLASS
@@ -88,8 +88,8 @@ def _invalid_constant(value):
     raise ValueError(f"JSON: número não finito {value}")
 
 
-def _json(text: str) -> Any:
-    return json.loads(text, object_pairs_hook=_pairs, parse_constant=_invalid_constant)
+def _json(text: str, origem: Path | str) -> Any:
+    return carrega_json(text, origem, object_pairs_hook=_pairs, parse_constant=_invalid_constant)
 
 
 def file_digest(path: Path) -> str:
@@ -227,7 +227,7 @@ def _frame(
     line: str, clock: dict, classes: list[str], previous: RecordedFrame | None
 ) -> RecordedFrame:
     row = _object(
-        _json(line),
+        _json(line, "quadro"),
         "quadro",
         {
             "schema_version",
@@ -254,7 +254,9 @@ def _frames(path: Path, clock: dict, classes: list[str]) -> tuple[RecordedFrame,
 
 
 def _truth(path: Path, sequence: str, clock: dict) -> tuple[GroundTruthEvent, ...]:
-    data = _object(_json(path.read_text(encoding="utf-8")), "annotations", {"session", "events"})
+    data = _object(
+        _json(path.read_text(encoding="utf-8"), path), "annotations", {"session", "events"}
+    )
     if data["session"] != sequence:
         raise ValueError("annotations.session diverge de sequence_id")
     if not isinstance(data["events"], list):
@@ -280,7 +282,7 @@ def _truth(path: Path, sequence: str, clock: dict) -> tuple[GroundTruthEvent, ..
 
 def _calibrated_plane(path: Path) -> GroundPlane:
     data = _object(
-        _json(path.read_text(encoding="utf-8")),
+        _json(path.read_text(encoding="utf-8"), path),
         "calibration",
         {"camera", "note", "correspondences"},
     )
@@ -424,7 +426,7 @@ def _geometry(base: Path, geometry: Any) -> GroundPlane:
 def load_recording(path: Path | str) -> RecordedSequence:
     path = Path(path).resolve()
     data = _object(
-        _json(path.read_text(encoding="utf-8")),
+        _json(path.read_text(encoding="utf-8"), path),
         "manifest",
         {
             "schema_version",
@@ -458,7 +460,7 @@ def load_recording(path: Path | str) -> RecordedSequence:
     _evaluation(data["evaluation"])
     plane = _geometry(path.parent, data["geometry"])
     # Os leitores legados são chamados só após rejeitar NaN e chaves duplicadas.
-    _json(config_path.read_text(encoding="utf-8"))
+    _json(config_path.read_text(encoding="utf-8"), config_path)
     config = load_config(config_path)
     truth = _truth(annotation_path, data["sequence_id"], clock)
     frames = _frames(cache, clock, classes)

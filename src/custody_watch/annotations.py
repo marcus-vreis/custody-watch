@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .events import Event, EventKind, EventLog
+from .json_entrada import carrega_json
 
 DEFAULT_SLACK_BEFORE_S = 1.0
 
@@ -96,7 +97,7 @@ def save_annotations(events: list[GroundTruthEvent], path: Path | str, session: 
 def load_annotations(path: Path | str) -> list[GroundTruthEvent]:
     """Carrega anotação. Exige `session` — daqui a seis meses ninguém lembra de
     que gravação o arquivo veio."""
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    data = carrega_json(Path(path).read_text(encoding="utf-8"), path)
     if not data.get("session"):
         raise ValueError(f"{path}: campo 'session' obrigatório e não vazio")
 
