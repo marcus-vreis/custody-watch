@@ -1,4 +1,5 @@
 import json
+import math
 from dataclasses import FrozenInstanceError
 
 import pytest
@@ -7,6 +8,7 @@ from custody_watch import alerts, bag_registry, custody, flags, party
 from custody_watch.config import (
     SAFE_BOUNDS,
     Config,
+    FlagConfig,
     UnsafeValueError,
     load_config,
 )
@@ -152,6 +154,59 @@ def test_override_dentro_da_faixa_nao_precisa_de_justificativa(tmp_path):
     caminho.write_text(json.dumps({"party": {"late_join_extent_m": 6.0}}), encoding="utf-8")
 
     assert load_config(caminho).party.late_join_extent_m == 6.0
+
+
+@pytest.mark.parametrize("tau_s", [0, 0.0, -1.0, math.nan, math.inf, -math.inf])
+def test_tau_s_sem_sentido_e_recusado_mesmo_com_override(tmp_path, tau_s):
+    """Override assume risco, não divisão por zero.
+
+    `tau_s` divide a idade da flag e multiplica o prazo da fila: zero derrubava
+    o score com `ZeroDivisionError`, e negativo dava prazo negativo.
+    """
+    caminho = tmp_path / "c.json"
+    caminho.write_text(
+        json.dumps(
+            {
+                "flags": {
+                    "tau_s": {
+                        "value": tau_s,
+                        "unsafe_override": "ensaio de bancada com decaimento extremo",
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match=r"flags\.tau_s deve ser positivo e finito"):
+        load_config(caminho)
+
+
+@pytest.mark.parametrize("tau_s", [0.0, -1.0, math.nan, math.inf])
+def test_tau_s_sem_sentido_e_recusado_sem_passar_pelo_json(tau_s):
+    """Quem monta a config em código não passa por `load_config`."""
+    with pytest.raises(ValueError, match=r"flags\.tau_s deve ser positivo e finito"):
+        FlagConfig(tau_s=tau_s)
+
+
+@pytest.mark.parametrize("tau_s", [5.0, 86400.0])
+def test_tau_s_fora_da_faixa_mas_positivo_segue_aceito_com_override(tmp_path, tau_s):
+    caminho = tmp_path / "c.json"
+    caminho.write_text(
+        json.dumps(
+            {
+                "flags": {
+                    "tau_s": {
+                        "value": tau_s,
+                        "unsafe_override": "ensaio de bancada com decaimento extremo",
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert load_config(caminho).flags.tau_s == tau_s
 
 
 def test_secao_desconhecida_e_rejeitada(tmp_path):

@@ -13,6 +13,7 @@ o ataque que o limite previne. Erro de config é documentação.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Any
@@ -64,9 +65,19 @@ class RegistryConfig:
 @dataclass(frozen=True)
 class FlagConfig:
     tau_s: float = 900.0
+    """Constante de tempo do decaimento: a flag com esta idade vale 1/e do peso."""
     weight_n1: float = 1.0
     weight_n2: float = 3.0
     weight_n3: float = 10.0
+
+    def __post_init__(self) -> None:
+        # Nem com `unsafe_override`: `tau_s` divide a idade da flag, e fora
+        # disto não há decaimento a afrouxar, só conta inválida.
+        if not (math.isfinite(self.tau_s) and self.tau_s > 0):
+            raise ValueError(
+                f"flags.tau_s deve ser positivo e finito, recebido {self.tau_s!r}; "
+                f"unsafe_override não libera"
+            )
 
 
 @dataclass(frozen=True)
@@ -351,7 +362,8 @@ SAFE_BOUNDS: dict[str, Bounds] = {
         60.0,
         7200.0,
         "acima de 7200s o decaimento não decai, e tempo de permanência no "
-        "aeroporto vira suspeição acumulada",
+        "aeroporto vira suspeição acumulada; zero, negativo ou não finito não "
+        "é decaimento, e nem unsafe_override libera",
     ),
 }
 
