@@ -595,6 +595,15 @@ such a window never scores in a match, so re-ID decisions do not change. Windows
 with appearance samples and pending tracks keep their signatures in memory and
 never go to disk.
 
+The operator queue has a time limit under the same opt-in. Without the archive
+a person with an N2 or N3 flag stays in the queue until the session ends, with a
+decayed score. With it, a person out of view leaves the queue `queue_max_age_s`
+seconds after their latest flag (default 3600, four times the score decay
+constant; `serve.py --queue-max-age-s`), flags and all; a person still in view
+stays. Nothing about it goes to disk: an N3 remains in the journal as its removal
+event, while N1 and N2 flags never produced an event. If that person comes back
+and touches a bag that is still open, that is a new flag.
+
 `get`, `get_by_track`, `links` and `all` retain access to archived records.
 Archived bags are **detached historical snapshots**: terminal state, owner,
 anchor and timestamps are frozen at archival, and modifying a returned copy

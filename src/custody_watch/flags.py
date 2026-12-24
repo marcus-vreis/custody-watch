@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Container, Iterable
 
 from .config import FlagConfig
 from .types import Bag, BagState, Flag, FlagLevel
@@ -121,8 +121,26 @@ class FlagStore:
         """
         antes = self._by_person.get(person, [])
         restantes = [f for f in antes if f.bag != bag]
-        self._by_person[person] = restantes
+        if restantes:
+            self._by_person[person] = restantes
+        else:
+            self._by_person.pop(person, None)
         return len(antes) - len(restantes)
+
+    def expire(self, cutoff: float, presentes: Container[int]) -> list[int]:
+        """Esquece quem está ausente e tem a flag mais recente antes de `cutoff`.
+
+        Sai a pessoa inteira ou nada: parte das flags mudaria a explicação e o
+        nível de um item que ainda está na fila. Devolve quem saiu.
+        """
+        vencidas = [
+            pessoa
+            for pessoa, flags in self._by_person.items()
+            if pessoa not in presentes and max(f.t for f in flags) < cutoff
+        ]
+        for pessoa in vencidas:
+            del self._by_person[pessoa]
+        return vencidas
 
     def for_person(self, person: int) -> list[Flag]:
         return sorted(self._by_person.get(person, []), key=lambda f: f.t)
