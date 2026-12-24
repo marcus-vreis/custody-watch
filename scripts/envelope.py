@@ -436,7 +436,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     # O ruído é sintético por cima de caixa anotada, então o piso de
     # resolução do detector não se aplica -- ele mediria o tamanho do CAVIAR.
-    config = annotated_config(load_config(CONFIG))
+    try:
+        config = annotated_config(load_config(CONFIG))
+    except (ValueError, OSError) as erro:
+        print(erro, file=sys.stderr)
+        return 1
     plane = ground_plane(estimate_metres_per_pixel(args.data))
     # Materializa uma vez: decodificar JPEG a cada passada custa mais que a sessão.
     clipes = {nome: list(load_clip(args.data, nome, with_appearance=True)) for nome in SCENARIOS}
