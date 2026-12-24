@@ -19,7 +19,7 @@ from .types import Bag, BagState, Flag, FlagLevel
 
 DEFAULT_FLAGS = FlagConfig()
 
-TAU_S = DEFAULT_FLAGS.tau_s  # meia-vida do decaimento: 15 min
+TAU_S = DEFAULT_FLAGS.tau_s  # constante de tempo do decaimento (o peso cai a 1/e): 15 min
 
 WEIGHT_N1 = DEFAULT_FLAGS.weight_n1
 WEIGHT_N2 = DEFAULT_FLAGS.weight_n2

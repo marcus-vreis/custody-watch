@@ -34,7 +34,7 @@ def test_flag_recente_vale_o_peso_integral():
     assert score([make_flag(t=100.0, weight=3.0)], now=100.0) == pytest.approx(3.0)
 
 
-def test_flag_de_uma_meia_vida_atras_decai_por_e():
+def test_flag_de_uma_constante_de_tempo_atras_decai_por_e():
     """Sem decaimento, quem passou 4h no aeroporto vira suspeito por existir."""
     result = score([make_flag(t=0.0, weight=1.0)], now=TAU_S)
     assert result == pytest.approx(1.0 / math.e, rel=1e-6)
