@@ -61,7 +61,7 @@ from custody_watch.live_recovery import (
     close_timeout_for,
 )
 from custody_watch.log_estruturado import desliga, emite, liga
-from custody_watch.orchestrator import LiveSession
+from custody_watch.orchestrator import LiveSession, checked_queue_max_age_s
 from custody_watch.painel import Painel
 from custody_watch.perfil import PerfilEstagios
 from custody_watch.servidor import (
@@ -307,6 +307,10 @@ def _live_session(args, plane, config, log: EventLog, journal: JournalWriter | N
 
 
 def _session(args, plane, config) -> tuple[LiveSession, JournalWriter | None]:
+    if getattr(args, "archive_terminal_bags", False):
+        # É erro de config: dentro de `_live_session` sairia como falha do
+        # arquivo terminal e, com reconexão, só depois de abrir a câmera.
+        checked_queue_max_age_s(config, getattr(args, "queue_max_age_s", None))
     journal = (
         JournalWriter(
             args.journal_dir,

@@ -307,6 +307,23 @@ class _NaoAncora:
 _NAO_ANCORA = _NaoAncora()
 
 
+def checked_queue_max_age_s(config: Config, requested: float | None = None) -> float:
+    """Prazo da fila com arquivo terminal: o pedido ou, sem ele, o derivado do `tau_s`.
+
+    Pública para o `serve` recusar a config antes de criar journal e arquivo.
+    """
+    # O derivado também: `tau_s` finito e enorme estoura na multiplicação.
+    prazo = QUEUE_MAX_AGE_TAUS * config.flags.tau_s if requested is None else requested
+    if not (is_finite(prazo) and prazo > 0):
+        origem = (
+            f"; sem prazo pedido, ele é {QUEUE_MAX_AGE_TAUS} x flags.tau_s"
+            if requested is None
+            else ""
+        )
+        raise ValueError(f"prazo da fila deve ser positivo e finito{origem}")
+    return prazo
+
+
 class _Session:
     """Estado de uma passagem sobre um vídeo. Descartado ao fim."""
 
@@ -324,18 +341,10 @@ class _Session:
         if queue_max_age_s is not None and terminal_archive is None:
             raise ValueError("prazo da fila exige arquivo terminal")
         self.queue_max_age_s = (
-            QUEUE_MAX_AGE_TAUS * config.flags.tau_s if queue_max_age_s is None else queue_max_age_s
+            QUEUE_MAX_AGE_TAUS * config.flags.tau_s
+            if terminal_archive is None
+            else checked_queue_max_age_s(config, queue_max_age_s)
         )
-        # O derivado também: `tau_s` finito e enorme estoura na multiplicação.
-        if terminal_archive is not None and not (
-            is_finite(self.queue_max_age_s) and self.queue_max_age_s > 0
-        ):
-            origem = (
-                f"; sem prazo pedido, ele é {QUEUE_MAX_AGE_TAUS} x flags.tau_s"
-                if queue_max_age_s is None
-                else ""
-            )
-            raise ValueError(f"prazo da fila deve ser positivo e finito{origem}")
         """Só age com arquivo terminal. Ver `esquece_fila_vencida`."""
         self.plane = plane
         self.config = config

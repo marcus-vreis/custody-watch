@@ -12,8 +12,10 @@ import json
 import numpy as np
 import pytest
 
+from custody_watch.config import load_config
 from custody_watch.journal_reader import iter_journal
 from tests.test_live_recovery import Capture
+from tests.test_occlusion import PLANO
 from tests.test_serve import serve
 
 FRAME = np.zeros((24, 32, 3), np.uint8)
@@ -63,6 +65,16 @@ def ctrl_c(monkeypatch):
         raise KeyboardInterrupt
 
     monkeypatch.setattr(serve.time, "sleep", interrupt)
+
+
+def tau_enorme(tmp_path):
+    justificativa = "ensaio de bancada com decaimento extremo"
+    caminho = tmp_path / "tau.json"
+    caminho.write_text(
+        json.dumps({"flags": {"tau_s": {"value": 1e308, "unsafe_override": justificativa}}}),
+        encoding="utf-8",
+    )
+    return caminho
 
 
 def patch_main(monkeypatch, args, source=None, camera=None):
@@ -172,6 +184,44 @@ def test_falha_da_sessao_com_journal_aberto_retorna_1_e_fecha_o_journal_uma_vez(
     assert "secret-path" not in err
     assert servers == []
     assert journal_rows(tmp_path) == [(START, "start"), (END, INIT_FAILED)]
+
+
+def test_prazo_derivado_infinito_com_arquivo_diz_a_causa_e_nao_cria_journal(
+    tmp_path, monkeypatch, capsys
+):
+    """`tau_s` de 1e308 passa pela config, e só o prazo da fila (4 x) estoura.
+
+    É erro de config, não do arquivo terminal: a mensagem cita o campo a corrigir.
+    """
+    args = make_args(tmp_path / "journal", config=tau_enorme(tmp_path), archive_terminal_bags=True)
+    monkeypatch.setattr(serve, "_argumentos", lambda: args)
+
+    assert serve.main() == 1
+
+    err = capsys.readouterr().err
+    assert "flags.tau_s" in err
+    assert "não foi possível iniciar o arquivo terminal" not in err
+    assert not (tmp_path / "journal").exists()
+
+
+def test_prazo_derivado_infinito_e_recusado_na_montagem_tambem_com_reconexao(tmp_path):
+    """Com reconexão o arquivo só abre no primeiro quadro: tarde para recusar config."""
+    args = make_args(tmp_path / "journal", archive_terminal_bags=True, reconnect_attempts=2)
+
+    with pytest.raises(ValueError, match=r"flags\.tau_s"):
+        serve._session(args, PLANO, load_config(tau_enorme(tmp_path)))
+
+    assert not (tmp_path / "journal").exists()
+
+
+def test_tau_enorme_abre_sem_arquivo_ou_com_prazo_pedido(tmp_path):
+    config = load_config(tau_enorme(tmp_path))
+    for nome, opcoes in (
+        ("sem-arquivo", {}),
+        ("com-prazo", {"archive_terminal_bags": True, "queue_max_age_s": 600.0}),
+    ):
+        _, journal = serve._session(make_args(tmp_path / nome, **opcoes), PLANO, config)
+        journal.close()
 
 
 # ------------------------------------------------------------- fonte de arquivo
