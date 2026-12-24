@@ -68,7 +68,9 @@ are yours to protect and delete; nothing below touches them.
 
 The operator queue lives only in memory. By default a flagged person stays in it
 until the session ends. With `--archive-terminal-bags`, a person out of view is
-dropped from it one hour after their latest flag (`--queue-max-age-s`).
+dropped from it one hour after their latest flag. That default is four times
+`flags.tau_s`, so a config that raises the decay constant also lengthens it (up
+to 8 hours at the 7200 s limit); `--queue-max-age-s` sets it explicitly.
 
 An optional purge runs as a separate command, and only with a policy the
 deployer chooses. There is no default period; picking one is the deployer's

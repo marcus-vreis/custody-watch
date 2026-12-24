@@ -13,7 +13,7 @@ import pytest
 
 from custody_watch.alerts import DEFAULT_QUEUE_MAX_AGE_S
 from custody_watch.comandos import serve
-from custody_watch.config import Config
+from custody_watch.config import Config, FlagConfig
 from custody_watch.flags import TAU_S, WEIGHT_N1, WEIGHT_N3, FlagStore
 from custody_watch.orchestrator import LiveSession
 from custody_watch.scenario_model import identity_plane
@@ -96,9 +96,9 @@ def _caixa(track, cls, x):
     return TrackedDetection(track, cls, (x - 0.2, 0.0, x + 0.2, 100.0))
 
 
-def _cena(archive, estranho_em_cena, fim=200.0, **kwargs):
+def _cena(archive, estranho_em_cena, fim=200.0, config=None, **kwargs):
     """O dono deposita em x=0 e fica; o estranho encosta quando a função diz."""
-    sessao = LiveSession(identity_plane(), Config(), terminal_archive=archive, **kwargs)
+    sessao = LiveSession(identity_plane(), config or Config(), terminal_archive=archive, **kwargs)
     for quadro in range(int(fim * 5) + 1):
         t = quadro / 5
         tracked = [_caixa(DONO, "person", 0.3), _caixa(MALA, "suitcase", 0.0)]
@@ -132,6 +132,26 @@ def test_quem_volta_e_encosta_de_novo_depois_do_prazo_volta_a_fila(tmp_path):
     )
     flags = sessao._s.flags.for_person(ESTRANHO)
     assert [(f.level, f.t) for f in flags] == [(FlagLevel.N2, 150.0)]
+
+
+@pytest.mark.parametrize(
+    ("fim", "prazo", "na_fila"),
+    [
+        (245.0, None, True),
+        (255.0, None, False),  # 4 x 60 s depois da flag em t=10
+        (255.0, 600.0, True),  # o prazo pedido vence o derivado
+    ],
+)
+def test_prazo_default_acompanha_o_tau_da_config(tmp_path, fim, prazo, na_fila):
+    sessao = _cena(
+        TerminalBagArchive(tmp_path / "t.sqlite"),
+        lambda t: 10.0 <= t < 12.0,
+        fim=fim,
+        config=Config(flags=FlagConfig(tau_s=60.0)),
+        alias_idle_s=5.0,
+        queue_max_age_s=prazo,
+    )
+    assert [item.person for item in sessao.queue()] == ([ESTRANHO] if na_fila else [])
 
 
 # --- configuração ------------------------------------------------------------

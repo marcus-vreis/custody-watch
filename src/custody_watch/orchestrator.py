@@ -63,7 +63,7 @@ from typing import NamedTuple
 
 from .ablation import NONE as SEM_ABLACAO
 from .ablation import Ablation, p3_guess
-from .alerts import DEFAULT_QUEUE_MAX_AGE_S, AlertItem, build_queue
+from .alerts import QUEUE_MAX_AGE_TAUS, AlertItem, build_queue
 from .bag_registry import BagRegistry
 from .config import Config
 from .custody import resolve_removal, update_attendance
@@ -328,7 +328,7 @@ class _Session:
             if not (math.isfinite(queue_max_age_s) and queue_max_age_s > 0):
                 raise ValueError("prazo da fila deve ser positivo e finito")
         self.queue_max_age_s = (
-            DEFAULT_QUEUE_MAX_AGE_S if queue_max_age_s is None else queue_max_age_s
+            QUEUE_MAX_AGE_TAUS * config.flags.tau_s if queue_max_age_s is None else queue_max_age_s
         )
         """Só age com arquivo terminal. Ver `esquece_fila_vencida`."""
         self.plane = plane
@@ -339,7 +339,7 @@ class _Session:
         """Regra de palpite com P3 desligada (`ablation.py`); `None` com P3 ligada."""
 
         self.events = events if events is not None else EventLog()
-        self.flags = FlagStore()
+        self.flags = FlagStore(config.flags)
         self.parties = PartyManager(config.party)
         self.registry = BagRegistry(
             config.registry, terminal_archive=terminal_archive, alias_idle_s=alias_idle_s
