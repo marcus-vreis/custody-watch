@@ -10,7 +10,8 @@ religação não muda; sem a volta, o track que reaparece com aparência ficaria
 pendente (fora de `people`) em vez de seguir com a identidade que tinha.
 
 Janelas com amostra e pendentes guardam assinatura de aparência, que não vai
-para o disco (PRIVACY.md): ficam na RAM.
+para o disco (PRIVACY.md): `expire` não as tira. Quem as tira, descartando a
+assinatura, é `esquece_aparencia` (`test_aparencia_ociosa.py`).
 """
 
 import json
@@ -82,8 +83,17 @@ def test_com_arquivo_eventos_e_identidades_identicos(sessoes_192, cena):
     # O que ficou na RAM é o mesmo estado da base, campo a campo.
     for track_id, janela in arquivada._s.linker._windows.items():
         assert janela == base._s.linker._windows[track_id]
-    assert arquivada._s.linker._pending == base._s.linker._pending
-    assert arquivada._s.linker._pending_since == base._s.linker._pending_since
+    # Pendente sai quando a ociosidade vence; os que ficam são os da base, e só
+    # falta quem já venceu.
+    s = arquivada._s
+    corte = s.t - s.registry.idle_s
+    vivos = {
+        p: nasceu
+        for p, nasceu in base._s.linker._pending_since.items()
+        if nasceu + s.config.reid.max_settle_s >= corte
+    }
+    assert s.linker._pending_since == vivos
+    assert s.linker._pending == {p: base._s.linker._pending[p] for p in vivos}
 
 
 def test_pessoas_que_voltam_trazem_a_janela_do_disco(sessoes_192):
@@ -107,7 +117,7 @@ def test_religador_isolado_guarda_e_devolve_a_mesma_janela(tmp_path):
     assert linker._windows[1] == TrackWindow(1, 0.1, 9.0, Point(2.0, -3.5), [APARENCIA], 0)
     assert linker._pending == {}
     assert archive.idle_reid_window(1) is None
-    # Com amostra, a janela não sai mais da RAM.
+    # Com amostra, `expire` não a tira mais da RAM.
     assert linker.expire(1000.0) == 0
     assert list(linker._windows) == [1]
 

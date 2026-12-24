@@ -591,9 +591,13 @@ Likewise, the speed plausibility gate's last observation of a track unseen for
 back on the track's next observation, before the check runs.
 So does the re-ID window of a person track unseen for `alias_idle_s` when it
 holds no appearance sample (timestamps, last ground position, creation order):
-such a window never scores in a match, so re-ID decisions do not change. Windows
-with appearance samples and pending tracks keep their signatures in memory and
-never go to disk.
+such a window never scores in a match, so re-ID decisions do not change.
+Appearance signatures never go to disk. A window that holds them leaves RAM once
+it is idle for `alias_idle_s` and no track can reconnect to it any more
+(`reid.max_gap_s`): the signatures are discarded and the rest goes to the file.
+A track that vanished before completing its profile is forgotten. This changes
+one case: a tracker ID that reappears after that keeps its identity but restarts
+its appearance profile, and one that had no complete profile starts as a new track.
 
 `get`, `get_by_track`, `links` and `all` retain access to archived records.
 Archived bags are **detached historical snapshots**: terminal state, owner,

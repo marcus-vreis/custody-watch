@@ -25,12 +25,15 @@ RETENTION = {
     "occlusion_candidates": "por bag; pessoas observadas durante oclusão, usadas na resolução",
     "linker_windows": "sessão inteira sem arquivo; max_gap limita match, não remove a janela; "
     "com arquivo opt-in, janela sem amostra de aparência e sem uso além de alias_idle_s vai "
-    "para o disco e volta ao reaparecer; com amostra fica (assinatura não vai ao disco) (#192)",
+    "para o disco e volta ao reaparecer; com amostra, vai quando também passa de max_gap_s, "
+    "sem a assinatura, que é descartada (#192)",
     "linker_aliases": "raw_id para canonical_id, histórico/posse referenciam; acompanha "
-    "linker_windows: com arquivo opt-in, sai o alias próprio da janela sem amostra (#192)",
+    "linker_windows: com arquivo opt-in, sai o alias próprio da janela; o de id religado "
+    "fica (#192)",
     "linker_idle_order": "só com arquivo opt-in; janelas sem amostra na RAM, em ordem de uso, "
     "sai com a janela (#192)",
-    "linker_pending": "até min_samples; track que some antes disso não tem poda temporal",
+    "linker_pending": "até min_samples ou max_settle_s; track que some antes disso fica a sessão "
+    "inteira sem arquivo e, com arquivo opt-in, é esquecido após alias_idle_s (#192)",
     "linker_pending_since": "acompanha linker_pending, inclusive candidatos que desapareceram",
     "appearance_samples": "max_samples por janela; pending até min_samples; identidades crescem",
     "history_identities": "sessão inteira sem arquivo; com arquivo opt-in, ausente além de "
