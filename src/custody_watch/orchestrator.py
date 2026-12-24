@@ -1394,6 +1394,7 @@ class LiveSession:
         if s.registry.archiving:
             s.gate.expire(s.t - s.registry.idle_s)
             s.linker.expire(s.t - s.registry.idle_s)
+            s.linker.esquece_aparencia(s.t, s.registry.idle_s)
 
     @property
     def t(self) -> float:

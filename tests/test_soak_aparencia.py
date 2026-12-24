@@ -149,7 +149,7 @@ def test_soak_com_aparencia_carrega_amostras_e_e_deterministico(soak, monkeypatc
     assert "group_members" not in a["collection_bytes"]
 
 
-def test_com_arquivo_janela_com_amostra_nao_sai_da_ram(soak, monkeypatch, tmp_path):
+def test_com_arquivo_janela_com_amostra_tem_teto(soak, monkeypatch, tmp_path):
     # 4000 quadros = 800 s simulados, bem além de alias_idle_s (60 s)
     def run(out, *extra):
         monkeypatch.setattr(
@@ -165,7 +165,11 @@ def test_com_arquivo_janela_com_amostra_nao_sai_da_ram(soak, monkeypatch, tmp_pa
     com = run(tmp_path / "com", "--archive-terminal-bags", "--appearance")
     cs, cc = sem["last_snapshot"]["counts"], com["last_snapshot"]["counts"]
     assert cs["linker_windows"] < 5  # sem amostra: janelas ociosas vão ao arquivo
-    assert cc["linker_windows"] > 20  # com amostra: ficam
+    # Com amostra saem sem a assinatura, até alias_idle_s + max_gap_s + max_settle_s
+    # (90,5 s) depois do último uso: uma pessoa por ciclo de 20 s. Antes ficavam as 40.
+    assert cc["linker_windows"] <= 5
+    assert cc["linker_pending"] <= 4
+    assert cc["events_total"] == cs["events_total"]
 
 
 def test_relatorio_deterministico_por_seed(soak, report, monkeypatch, tmp_path):

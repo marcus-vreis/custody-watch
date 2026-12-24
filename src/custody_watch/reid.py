@@ -58,7 +58,7 @@ conservadores. Na dúvida, não liga: é a regra P3 do projeto aplicada aqui.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import cv2
@@ -187,8 +187,12 @@ class TrackLinker:
     e ordem de criação; nunca assinatura) e volta na próxima observação
     daquele track, antes da decisão. Janela sem amostra não tem perfil, então
     nunca pontua em `_match`, e só o próprio track aponta para ela: tirá-la
-    da RAM não muda religação nenhuma. Janelas com amostra e pendentes
-    guardam assinatura e ficam na RAM.
+    da RAM não muda religação nenhuma.
+
+    Janela com amostra e pendente guardam assinatura, que não vai ao disco
+    (PRIVACY.md). Com arquivo, `esquece_aparencia` descarta a assinatura
+    quando ela não serve mais a religação nenhuma, e só o resto da janela
+    segue para o disco.
     """
 
     def __init__(
@@ -262,6 +266,51 @@ class TrackLinker:
             del self._canonical[window.track_id]
         return len(ociosas)
 
+    def esquece_aparencia(self, t: float, idle_s: float) -> int:
+        """Descarta a assinatura de quem está fora de cena e do alcance da religação.
+
+        Só com arquivo; devolve quantas janelas saíram da RAM.
+
+        - Pendente que sumiu antes de fechar o perfil é esquecido. Ele foi
+          visto pela última vez antes de `max_settle_s` do nascimento, senão
+          teria fechado. Se o mesmo id voltar, recomeça como track novo.
+        - Janela com amostra vai ao arquivo **sem a assinatura** quando nenhum
+          track, nem os pendentes de agora nem os que ainda vão nascer, pode
+          religar a ela (`reid.max_gap_s`). Se o mesmo id voltar, mantém a
+          identidade e o perfil recomeça das amostras novas.
+
+        Supõe o relógio da sessão sem recuo. A RAM só é liberada depois da
+        gravação.
+        """
+        if self._archive_call is None:
+            return 0
+        corte = t - idle_s
+        for track_id in [
+            p
+            for p, nasceu in self._pending_since.items()
+            if nasceu + self._config.max_settle_s < corte
+        ]:
+            del self._pending_since[track_id]
+            del self._pending[track_id]
+
+        # A disjunção de `_match` conta do nascimento, não do fim do perfil.
+        nascimento = min(self._pending_since.values(), default=t)
+        fora = [
+            w
+            for w in self._windows.values()
+            if w.samples
+            and w.last_t < corte
+            and excede(nascimento - w.last_t, self._config.max_gap_s)
+        ]
+        if not fora:
+            return 0
+        self._archive_call("spill_reid_windows", [replace(w, samples=[]) for w in fora])
+        for window in fora:
+            del self._windows[window.track_id]
+            # Os ids religados a ela seguem apontando para a identidade.
+            del self._canonical[window.track_id]
+        return len(fora)
+
     def observe(
         self,
         track_id: int,
@@ -273,6 +322,9 @@ class TrackLinker:
         known = self._canonical.get(track_id)
         if known is None:
             known = self._restaura(track_id)
+        elif known not in self._windows:
+            # Id religado cuja identidade saiu por `esquece_aparencia`.
+            known = self._restaura(known)
         if known is not None:
             window = self._windows[known]
             window.last_t = t
@@ -280,7 +332,7 @@ class TrackLinker:
             if appearance is not None and len(window.samples) < self._config.max_samples:
                 window.samples.append(appearance)
             if known in self._sem_amostra:
-                # Fim da fila de uso; com amostra, a janela não sai mais da RAM.
+                # Fim da fila de uso; com amostra, só `esquece_aparencia` a tira.
                 del self._sem_amostra[known]
                 if not window.samples:
                     self._sem_amostra[known] = None
