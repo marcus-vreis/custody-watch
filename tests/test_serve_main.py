@@ -208,8 +208,10 @@ def test_prazo_derivado_infinito_e_recusado_na_montagem_tambem_com_reconexao(tmp
     """Com reconexão o arquivo só abre no primeiro quadro: tarde para recusar config."""
     args = make_args(tmp_path / "journal", archive_terminal_bags=True, reconnect_attempts=2)
 
+    config = load_config(tau_enorme(tmp_path))
+
     with pytest.raises(ValueError, match=r"flags\.tau_s"):
-        serve._session(args, PLANO, load_config(tau_enorme(tmp_path)))
+        serve._session(args, PLANO, config)
 
     assert not (tmp_path / "journal").exists()
 

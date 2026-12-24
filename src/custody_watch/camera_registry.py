@@ -7,12 +7,12 @@ e cobertura são declarações no referencial do andar; não comprovam visibilid
 from __future__ import annotations
 
 import hashlib
-import json
 import math
 import re
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 
+from .json_entrada import carrega_json
 from .recorded_predictions import RecordedSequence, file_digest, load_recording
 from .types import Point
 
@@ -257,7 +257,7 @@ def load_camera_registry(path: Path | str) -> CameraRegistry:
     path = Path(path).resolve()
     raw = path.read_bytes()
     data = _object(
-        json.loads(raw.decode("utf-8"), object_pairs_hook=_pairs, parse_constant=_constant),
+        carrega_json(raw.decode("utf-8"), path, object_pairs_hook=_pairs, parse_constant=_constant),
         "camera_registry",
         {"schema_version", "site_id", "floors", "cameras"},
     )

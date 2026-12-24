@@ -426,25 +426,28 @@ campo desconhecido, mas com a mensagem de migração em vez da lista seca."""
 _SECTIONS = {field.name: field.type for field in fields(Config)}
 
 
+def _value_and_override(key: str, raw: Any) -> tuple[Any, str | None]:
+    """Separa o valor da justificativa, na forma curta ou na de objeto."""
+    if not isinstance(raw, dict):
+        return raw, None
+    if "value" not in raw:
+        raise ValueError(f"{key}: objeto de config precisa da chave 'value'")
+    desconhecidas = set(raw) - {"value", "unsafe_override"}
+    if desconhecidas:
+        raise ValueError(f"{key}: campo desconhecido {sorted(desconhecidas)}")
+    override = raw.get("unsafe_override")
+    if override is not None and not isinstance(override, str):
+        raise ValueError(
+            f"{key}: unsafe_override precisa ser texto com a justificativa, de ao "
+            f"menos {MIN_JUSTIFICATION_CHARS} caracteres; recebido "
+            f"{type(override).__name__}"
+        )
+    return raw["value"], override
+
+
 def _resolve(key: str, raw: Any) -> float | int:
     """Extrai o valor e valida contra a faixa segura, se houver."""
-    override: str | None = None
-    if isinstance(raw, dict):
-        if "value" not in raw:
-            raise ValueError(f"{key}: objeto de config precisa da chave 'value'")
-        desconhecidas = set(raw) - {"value", "unsafe_override"}
-        if desconhecidas:
-            raise ValueError(f"{key}: campo desconhecido {sorted(desconhecidas)}")
-        override = raw.get("unsafe_override")
-        if override is not None and not isinstance(override, str):
-            raise ValueError(
-                f"{key}: unsafe_override precisa ser texto com a justificativa, de ao "
-                f"menos {MIN_JUSTIFICATION_CHARS} caracteres; recebido "
-                f"{type(override).__name__}"
-            )
-        value = raw["value"]
-    else:
-        value = raw
+    value, override = _value_and_override(key, raw)
 
     if not isinstance(value, int | float) or isinstance(value, bool):
         raise ValueError(f"{key}: valor deve ser numérico, recebido {value!r}")
@@ -494,7 +497,10 @@ def load_config(path: Path | str) -> Config:
     config ignorada, que vira comportamento surpresa em produção.
     """
     path = Path(path)
-    data = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except RecursionError:
+        raise ValueError(f"{path}: JSON aninhado demais") from None
 
     if not isinstance(data, dict):
         raise ValueError(f"{path}: raiz do JSON deve ser um objeto")

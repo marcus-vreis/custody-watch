@@ -17,6 +17,7 @@ import numpy as np
 from .calibration import load_calibration
 from .camera_registry import finite_number, load_camera_registry
 from .ground_plane import GroundPlane
+from .json_entrada import carrega_json
 from .multicamera_media import FrameImages
 from .multicamera_view import ReplayView
 from .recorded_predictions import file_digest
@@ -145,6 +146,8 @@ def read_nvidia_prefix(path: Path, frame_ids: list[int]) -> dict:
                 return found
     except json.JSONDecodeError:
         pass
+    except RecursionError:
+        raise ValueError(f"{path}: JSON aninhado demais") from None
     raise ValueError("prefixo GT incompleto para os frames solicitados")
 
 
@@ -335,7 +338,9 @@ def _validate_request(dataset: str, frame_ids: list[int], camera_ids: list[str])
 
 def _load_nvidia(source: Path, frame_ids: list[int], camera_ids: list[str], inputs: set):
     calibration_path = source / "calibration.json"
-    sensors = json.loads(calibration_path.read_text(encoding="utf-8"))["sensors"]
+    sensors = carrega_json(calibration_path.read_text(encoding="utf-8"), calibration_path)[
+        "sensors"
+    ]
     by_id = {item["id"]: item for item in sensors}
     cameras = [nvidia_camera(by_id[c]) for c in camera_ids]
     truth_path = source / "ground_truth.prefix.json.part"
@@ -343,7 +348,7 @@ def _load_nvidia(source: Path, frame_ids: list[int], camera_ids: list[str], inpu
         truth = read_nvidia_prefix(truth_path, frame_ids)
     else:
         truth_path = source / "ground_truth.json"
-        truth = json.loads(truth_path.read_text(encoding="utf-8"))
+        truth = carrega_json(truth_path.read_text(encoding="utf-8"), truth_path)
     observations = {
         c.camera_id: [nvidia_observations(truth[str(i)], c.camera_id) for i in frame_ids]
         for c in cameras
@@ -355,7 +360,7 @@ def _load_nvidia(source: Path, frame_ids: list[int], camera_ids: list[str], inpu
 def _load_wildtrack(source: Path, frame_ids: list[int], camera_ids: list[str], inputs: set):
     cameras = [wildtrack_camera(source, c) for c in camera_ids]
     truth_files = [source / "annotations_positions" / f"{i:08d}.json" for i in frame_ids]
-    truth = [json.loads(path.read_text(encoding="utf-8")) for path in truth_files]
+    truth = [carrega_json(path.read_text(encoding="utf-8"), path) for path in truth_files]
     observations = {
         c.camera_id: [wildtrack_observations(rows, int(c.camera_id[1:]) - 1) for rows in truth]
         for c in cameras
