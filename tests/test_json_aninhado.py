@@ -34,8 +34,10 @@ def _arquivo(tmp_path, conteudo=FUNDO, nome="fundo.json"):
     ids=["config", "calibracao", "cadastro", "contatos", "anotacoes", "manifesto"],
 )
 def test_leitor_recusa_json_aninhado_demais(tmp_path, carrega):
+    caminho = _arquivo(tmp_path)
+
     with pytest.raises(ValueError, match=r"fundo\.json.*JSON aninhado demais"):
-        carrega(_arquivo(tmp_path))
+        carrega(caminho)
 
 
 @pytest.mark.parametrize("opcao", ["--config", "--calibration"])

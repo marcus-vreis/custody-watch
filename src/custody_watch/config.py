@@ -15,12 +15,11 @@ são valor nenhum, e um limiar NaN desliga a regra sem erro.
 
 from __future__ import annotations
 
+import json
 import math
 from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Any
-
-from .json_entrada import carrega_json
 
 MIN_JUSTIFICATION_CHARS = 15
 
@@ -498,7 +497,10 @@ def load_config(path: Path | str) -> Config:
     config ignorada, que vira comportamento surpresa em produção.
     """
     path = Path(path)
-    data = carrega_json(path.read_text(encoding="utf-8"), path)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except RecursionError:
+        raise ValueError(f"{path}: JSON aninhado demais") from None
 
     if not isinstance(data, dict):
         raise ValueError(f"{path}: raiz do JSON deve ser um objeto")
