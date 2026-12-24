@@ -8,6 +8,9 @@ quebrar teste nenhum — porque os testes usam os defaults.
 Daí `SAFE_BOUNDS`: cada limiar perigoso tem faixa e uma razão escrita. Sair
 da faixa exige `unsafe_override` com justificativa, e a mensagem de erro cita
 o ataque que o limite previne. Erro de config é documentação.
+
+O override assume o risco de um valor, então NaN e infinito nunca passam: não
+são valor nenhum, e um limiar NaN desliga a regra sem erro.
 """
 
 from __future__ import annotations
@@ -23,6 +26,33 @@ MIN_JUSTIFICATION_CHARS = 15
 
 class UnsafeValueError(ValueError):
     """Valor fora da faixa segura, sem override justificado."""
+
+
+_DOMAINS: dict[str, str] = {
+    "flags.tau_s": "positivo e finito",
+    "flags.weight_n1": "não negativo e finito",
+    "flags.weight_n2": "não negativo e finito",
+    "flags.weight_n3": "não negativo e finito",
+}
+"""O que o campo exige além de ser finito, para a mensagem de erro."""
+
+
+def is_finite(value: float | int) -> bool:
+    """`math.isfinite` que responde falso a inteiro que não cabe em float."""
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def _domain_error(key: str, value: float | int) -> ValueError:
+    """Erro de valor que nem `unsafe_override` libera."""
+    overflows = isinstance(value, int) and not is_finite(value)
+    received = "inteiro que não cabe em float" if overflows else repr(value)
+    return ValueError(
+        f"{key} deve ser {_DOMAINS.get(key, 'finito')}, recebido {received}; "
+        f"unsafe_override não libera"
+    )
 
 
 @dataclass(frozen=True)
@@ -73,21 +103,15 @@ class FlagConfig:
     def __post_init__(self) -> None:
         # Nem com `unsafe_override`: `tau_s` divide a idade da flag, e fora
         # disto não há decaimento a afrouxar, só conta inválida.
-        if not (math.isfinite(self.tau_s) and self.tau_s > 0):
-            raise ValueError(
-                f"flags.tau_s deve ser positivo e finito, recebido {self.tau_s!r}; "
-                f"unsafe_override não libera"
-            )
+        if not (is_finite(self.tau_s) and self.tau_s > 0):
+            raise _domain_error("flags.tau_s", self.tau_s)
         # O score é soma de pesos e a fila ordena por ele: negativo empurraria
         # a flag mais grave para o fim, e NaN não ordena. Zero só tira o nível
         # da soma, e segue aceito.
         for name in ("weight_n1", "weight_n2", "weight_n3"):
             weight = getattr(self, name)
-            if not (math.isfinite(weight) and weight >= 0):
-                raise ValueError(
-                    f"flags.{name} deve ser não negativo e finito, recebido {weight!r}; "
-                    f"unsafe_override não libera"
-                )
+            if not (is_finite(weight) and weight >= 0):
+                raise _domain_error(f"flags.{name}", weight)
 
 
 @dataclass(frozen=True)
@@ -418,6 +442,8 @@ def _resolve(key: str, raw: Any) -> float | int:
 
     if not isinstance(value, int | float) or isinstance(value, bool):
         raise ValueError(f"{key}: valor deve ser numérico, recebido {value!r}")
+    if not is_finite(value):
+        raise _domain_error(key, value)
 
     bounds = SAFE_BOUNDS.get(key)
     if bounds is None or bounds.minimum <= value <= bounds.maximum:

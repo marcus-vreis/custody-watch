@@ -1,6 +1,6 @@
 import json
 import math
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, fields
 
 import pytest
 
@@ -247,6 +247,47 @@ def test_peso_zero_segue_aceito(tmp_path, campo):
     caminho.write_text(json.dumps({"flags": {campo: 0}}), encoding="utf-8")
 
     assert getattr(load_config(caminho).flags, campo) == 0
+
+
+TODO_CAMPO = [
+    f"{secao.name}.{campo.name}"
+    for secao in fields(Config)
+    for campo in fields(getattr(Config(), secao.name))
+]
+
+
+@pytest.mark.parametrize("com_override", [False, True])
+@pytest.mark.parametrize(
+    "valor", [math.nan, math.inf, -math.inf, 10**400, -(10**400)], ids=lambda v: str(v)[:4]
+)
+@pytest.mark.parametrize("chave", TODO_CAMPO)
+def test_valor_nao_finito_e_recusado_em_todo_campo(tmp_path, chave, valor, com_override):
+    """Override assume o risco de um valor; NaN e infinito não são valor.
+
+    Limiar NaN faz toda comparação dar falso, e a regra some sem erro. O inteiro
+    que não cabe em float passava pela faixa e derrubava a conta mais adiante.
+    A mensagem não pode sugerir um override que também seria recusado.
+    """
+    secao, campo = chave.split(".")
+    bruto = (
+        {"value": valor, "unsafe_override": "ensaio de bancada com valor extremo"}
+        if com_override
+        else valor
+    )
+    caminho = tmp_path / "c.json"
+    caminho.write_text(json.dumps({secao: {campo: bruto}}), encoding="utf-8")
+
+    with pytest.raises(ValueError, match=rf"{chave} deve ser .*finito") as erro:
+        load_config(caminho)
+
+    assert "unsafe_override não libera" in str(erro.value)
+    assert len(str(erro.value)) < 200
+
+
+@pytest.mark.parametrize("campo", ["tau_s", *PESOS])
+def test_inteiro_que_nao_cabe_em_float_e_recusado_sem_passar_pelo_json(campo):
+    with pytest.raises(ValueError, match=rf"flags\.{campo} deve ser .*finito"):
+        FlagConfig(**{campo: 10**400})
 
 
 def test_secao_desconhecida_e_rejeitada(tmp_path):
