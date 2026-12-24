@@ -104,12 +104,12 @@ def main() -> int:
         return 1
 
     try:
+        config = load_config(args.config) if args.config else Config()
         plane = plane_from(args.calibration, args.metres_per_pixel)
-    except ValueError as erro:
+    except (ValueError, OSError) as erro:
         print(erro, file=sys.stderr)
         return 1
 
-    config = load_config(args.config) if args.config else Config()
     nome = args.video.stem
 
     def fonte() -> VideoSource:
