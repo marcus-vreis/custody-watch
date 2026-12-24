@@ -78,6 +78,16 @@ class FlagConfig:
                 f"flags.tau_s deve ser positivo e finito, recebido {self.tau_s!r}; "
                 f"unsafe_override não libera"
             )
+        # O score é soma de pesos e a fila ordena por ele: negativo empurraria
+        # a flag mais grave para o fim, e NaN não ordena. Zero só tira o nível
+        # da soma, e segue aceito.
+        for name in ("weight_n1", "weight_n2", "weight_n3"):
+            weight = getattr(self, name)
+            if not (math.isfinite(weight) and weight >= 0):
+                raise ValueError(
+                    f"flags.{name} deve ser não negativo e finito, recebido {weight!r}; "
+                    f"unsafe_override não libera"
+                )
 
 
 @dataclass(frozen=True)

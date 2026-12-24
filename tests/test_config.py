@@ -209,6 +209,46 @@ def test_tau_s_fora_da_faixa_mas_positivo_segue_aceito_com_override(tmp_path, ta
     assert load_config(caminho).flags.tau_s == tau_s
 
 
+PESOS = ["weight_n1", "weight_n2", "weight_n3"]
+
+
+@pytest.mark.parametrize("com_override", [False, True])
+@pytest.mark.parametrize("peso", [-5, -0.001, math.nan, math.inf, -math.inf])
+@pytest.mark.parametrize("campo", PESOS)
+def test_peso_sem_sentido_e_recusado_na_carga(tmp_path, campo, peso, com_override):
+    """O score é soma de pesos, e a fila ordena por ele.
+
+    Peso negativo faz a flag mais grave empurrar a pessoa para o fim da fila, e
+    NaN não se compara: a ordem passa a depender da ordem de chegada.
+    """
+    valor = (
+        {"value": peso, "unsafe_override": "ensaio de bancada com peso extremo"}
+        if com_override
+        else peso
+    )
+    caminho = tmp_path / "c.json"
+    caminho.write_text(json.dumps({"flags": {campo: valor}}), encoding="utf-8")
+
+    with pytest.raises(ValueError, match=rf"flags\.{campo} deve ser não negativo e finito"):
+        load_config(caminho)
+
+
+@pytest.mark.parametrize("peso", [-1.0, math.nan, math.inf])
+@pytest.mark.parametrize("campo", PESOS)
+def test_peso_sem_sentido_e_recusado_sem_passar_pelo_json(campo, peso):
+    with pytest.raises(ValueError, match=rf"flags\.{campo} deve ser não negativo e finito"):
+        FlagConfig(**{campo: peso})
+
+
+@pytest.mark.parametrize("campo", PESOS)
+def test_peso_zero_segue_aceito(tmp_path, campo):
+    """Zero tira o nível do score sem inverter a ordem da fila."""
+    caminho = tmp_path / "c.json"
+    caminho.write_text(json.dumps({"flags": {campo: 0}}), encoding="utf-8")
+
+    assert getattr(load_config(caminho).flags, campo) == 0
+
+
 def test_secao_desconhecida_e_rejeitada(tmp_path):
     caminho = tmp_path / "c.json"
     caminho.write_text(json.dumps({"partyy": {"proximity_m": 2.0}}), encoding="utf-8")
