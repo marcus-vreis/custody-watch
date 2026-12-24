@@ -68,7 +68,11 @@ def main() -> int:
         return 1
 
     # Caixa anotada: o piso de resolução do detector não se aplica.
-    config = annotated_config(load_config(args.config) if args.config else Config())
+    try:
+        config = annotated_config(load_config(args.config) if args.config else Config())
+    except (ValueError, OSError) as erro:
+        print(erro, file=sys.stderr)
+        return 1
     plane = ground_plane(estimate_metres_per_pixel(DATA))
     limiar = config.custody.unattended_time_s
     # O atraso do evento e funcao do limiar em uso, entao vem daqui.

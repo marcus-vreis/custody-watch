@@ -436,6 +436,12 @@ def _resolve(key: str, raw: Any) -> float | int:
         if desconhecidas:
             raise ValueError(f"{key}: campo desconhecido {sorted(desconhecidas)}")
         override = raw.get("unsafe_override")
+        if override is not None and not isinstance(override, str):
+            raise ValueError(
+                f"{key}: unsafe_override precisa ser texto com a justificativa, de ao "
+                f"menos {MIN_JUSTIFICATION_CHARS} caracteres; recebido "
+                f"{type(override).__name__}"
+            )
         value = raw["value"]
     else:
         value = raw
