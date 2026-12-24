@@ -41,7 +41,7 @@ from urllib.parse import urlsplit
 import cv2
 
 from custody_watch.acesso import TOKEN_ENV, token_do_ambiente
-from custody_watch.alerts import DEFAULT_QUEUE_MAX_AGE_S
+from custody_watch.alerts import DEFAULT_QUEUE_MAX_AGE_S, QUEUE_MAX_AGE_TAUS
 from custody_watch.aovivo import (
     CameraAoVivo,
     detector_yolo,
@@ -196,7 +196,8 @@ def _argumentos() -> argparse.Namespace:
         type=_positive_seconds,
         help=(
             "segundos desde a última flag até uma pessoa fora de quadro sair da fila "
-            f"(default {DEFAULT_QUEUE_MAX_AGE_S:g}); exige --archive-terminal-bags, "
+            f"(default {QUEUE_MAX_AGE_TAUS} x flags.tau_s da config, {DEFAULT_QUEUE_MAX_AGE_S:g} "
+            "com o tau padrão); exige --archive-terminal-bags, "
             "sem ele a fila guarda a sessão inteira"
         ),
     )

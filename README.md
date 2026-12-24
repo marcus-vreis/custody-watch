@@ -602,9 +602,10 @@ its appearance profile, and one that had no complete profile starts as a new tra
 The operator queue has a time limit under the same opt-in. Without the archive
 a person with an N2 or N3 flag stays in the queue until the session ends, with a
 decayed score. With it, a person out of view leaves the queue `queue_max_age_s`
-seconds after their latest flag (default 3600, four times the score decay
-constant; `serve.py --queue-max-age-s`), flags and all; a person still in view
-stays. Nothing about it goes to disk: an N3 remains in the journal as its removal
+seconds after their latest flag (default: four times the score decay constant
+`flags.tau_s` of the loaded config, 3600 with the stock 900;
+`serve.py --queue-max-age-s`), flags and all; a person still in view stays.
+Nothing about it goes to disk: an N3 remains in the journal as its removal
 event, while N1 and N2 flags never produced an event. If that person comes back
 and touches a bag that is still open, that is a new flag.
 

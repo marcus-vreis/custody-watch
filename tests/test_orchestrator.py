@@ -1,6 +1,9 @@
-import numpy as np
+import math
 
-from custody_watch.config import Config, CustodyConfig, PipelineConfig
+import numpy as np
+import pytest
+
+from custody_watch.config import Config, CustodyConfig, FlagConfig, PipelineConfig
 from custody_watch.events import EventKind
 from custody_watch.ground_plane import GroundPlane
 from custody_watch.orchestrator import run_session
@@ -211,6 +214,32 @@ def test_fila_ranqueia_quem_acumulou_mais_flags():
     assert len(resultado.flags.for_person(7)) == 2
     assert [item.person for item in resultado.queue] == [7]
     assert resultado.queue[0].top_level is FlagLevel.N2
+
+
+def test_pesos_e_decaimento_da_config_chegam_ao_score_da_fila():
+    """`tau_s` era validado na carga e ignorado aqui: a sessão criava o
+    `FlagStore` sem a config, e o score decaía sempre com 900 s."""
+    pesos = {FlagLevel.N1: 2.0, FlagLevel.N2: 5.0, FlagLevel.N3: 20.0}
+    config = Config(
+        pipeline=PipelineConfig(
+            merge_every_s=0.0, proximity_flag_s=3.0, min_bag_height_px=SEM_PISO
+        ),
+        custody=CustodyConfig(max_occlusion_s=5.0),
+        flags=FlagConfig(tau_s=60.0, weight_n1=2.0, weight_n2=5.0, weight_n3=20.0),
+    )
+    # 7 fica perto (N1), encosta (N2) e, com o dono fora, leva a mala (N3).
+    quadros = [[pessoa(1, 0.0), mala(9, 0.3)]] * 4
+    quadros += [[pessoa(1, 0.0), pessoa(7, 1.5), mala(9, 0.3)]] * 6
+    quadros += [[pessoa(7, 0.3), mala(9, 0.3)]] * 3
+    quadros += [[pessoa(7, 0.3)]] * 16
+
+    resultado = run_session(cena(*quadros), PLANO, config)
+
+    flags = resultado.flags.for_person(7)
+    assert [f.level for f in flags] == [FlagLevel.N1, FlagLevel.N2, FlagLevel.N3]
+    fim = len(quadros) - 1.0
+    esperado = sum(pesos[f.level] * math.exp(-(fim - f.t) / 60.0) for f in flags)
+    assert [(item.person, item.score) for item in resultado.queue] == [(7, pytest.approx(esperado))]
 
 
 # --- custódia -----------------------------------------------------------------

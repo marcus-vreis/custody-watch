@@ -25,11 +25,15 @@ CLIP_MARGIN_S = DEFAULT_ALERTS.clip_margin_s
 QUEUE_MIN_LEVEL = FlagLevel.N2
 OPERATOR_HOURLY_BUDGET = DEFAULT_ALERTS.operator_hourly_budget
 
-DEFAULT_QUEUE_MAX_AGE_S = 4 * TAU_S
-"""Idade da flag mais recente em que o item sai da fila, só com arquivo
-terminal (#192): 1 h. O score já caiu a e^-4, 1,8 %, e um N3 pesa 0,18, menos
-que um N1 novo: o item está no fim da fila, e guardá-lo só alonga o tempo em
-que a sessão lembra da pessoa."""
+QUEUE_MAX_AGE_TAUS = 4
+"""Idade da flag mais recente em que o item sai da fila, em constantes de
+decaimento (`flags.tau_s`) e só com arquivo terminal (#192). O score já caiu a
+e^-4, 1,8 %, e um N3 pesa 0,18, menos que um N1 novo: o item está no fim da
+fila, e guardá-lo só alonga o tempo em que a sessão lembra da pessoa. É múltiplo
+de tau, e não segundos, porque o argumento só vale para o tau em uso."""
+
+DEFAULT_QUEUE_MAX_AGE_S = QUEUE_MAX_AGE_TAUS * TAU_S
+"""O prazo com o tau padrão: 1 h."""
 
 
 @dataclass(frozen=True)
