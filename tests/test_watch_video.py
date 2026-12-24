@@ -17,10 +17,20 @@ def _watch(tmp_path, *opcoes):
     [
         ('{"party": {"min_extent_m": 0.0}}', "party.min_extent_m = 0.0 está fora da faixa segura"),
         ('{"flags": {"weight_n1": NaN}}', "flags.weight_n1 deve ser não negativo e finito"),
+        (
+            '{"flags": {"tau_s": {"value": 1, "unsafe_override": 123}}}',
+            "unsafe_override precisa ser texto",
+        ),
         ('{"partyy": {}}', "seção desconhecida 'partyy'"),
         ("{", "line 1 column 2"),
     ],
-    ids=["fora-da-faixa", "nao-finito", "secao-desconhecida", "json-quebrado"],
+    ids=[
+        "fora-da-faixa",
+        "nao-finito",
+        "override-nao-texto",
+        "secao-desconhecida",
+        "json-quebrado",
+    ],
 )
 def test_config_invalida_sai_como_mensagem(tmp_path, capsys, conteudo, trecho):
     config = tmp_path / "c.json"

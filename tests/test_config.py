@@ -149,6 +149,28 @@ def test_override_exige_justificativa_com_substancia(tmp_path):
         load_config(caminho)
 
 
+@pytest.mark.parametrize("valor", [1, 900], ids=["fora-da-faixa", "na-faixa"])
+@pytest.mark.parametrize(
+    "override", [123, 1.5, True, False, ["ensaio de bancada autorizado"], {"motivo": "ensaio"}]
+)
+def test_override_que_nao_e_texto_e_recusado(tmp_path, override, valor):
+    """`true` ou um número não dizem quem afrouxou o limite nem por quê.
+
+    Fora da faixa, isto chegava a `override.strip()` e saía como
+    `AttributeError`, que `watch` e `serve` não tratam.
+    """
+    caminho = tmp_path / "c.json"
+    caminho.write_text(
+        json.dumps({"flags": {"tau_s": {"value": valor, "unsafe_override": override}}}),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(
+        ValueError, match=r"flags\.tau_s: unsafe_override precisa ser texto com a justificativa"
+    ):
+        load_config(caminho)
+
+
 def test_override_dentro_da_faixa_nao_precisa_de_justificativa(tmp_path):
     caminho = tmp_path / "c.json"
     caminho.write_text(json.dumps({"party": {"late_join_extent_m": 6.0}}), encoding="utf-8")
