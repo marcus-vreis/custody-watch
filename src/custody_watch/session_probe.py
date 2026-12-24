@@ -41,8 +41,10 @@ RETENTION = {
     "history_samples": "history_window_s por identidade observada, sem poda global de ausentes",
     "gate_tracks": "última observação por raw_id, usada em velocidade plausível; com arquivo "
     "opt-in, track sem uso além de alias_idle_s vai para o disco e volta ao reaparecer (#192)",
-    "flag_people": "sessão inteira; drop pode deixar chave vazia, fila consulta identidades",
-    "flags": "decaimento de score não expira registros; drop remove relação pessoa/bag",
+    "flag_people": "sessão inteira sem arquivo; com arquivo opt-in, quem está fora de quadro sai "
+    "queue_max_age_s depois da última flag (#192)",
+    "flags": "decaimento de score não expira registros; drop remove relação pessoa/bag; acompanha "
+    "flag_people",
     "groups": "sessão inteira sem arquivo; com arquivo opt-in, grupo sem custódia aberta e "
     "com membros ociosos vai para o disco e volta quando um membro reaparece (#192)",
     "group_members": "acompanha groups; vínculos fortes/fracos e resolução de dono dependem deles",
@@ -57,9 +59,10 @@ RETENTION = {
     "bag_track_last_seen": "tracks de bagagem ausentes há < missing_before_occluded_s "
     "ou < MIN_MISSING_FRAMES quadros",
     "near_since": "pares pessoa/bag; sai por distância ou ausência acima de party.max_gap_s",
-    "proximity_flagged": "deduplicação pessoa/bag da sessão; não expirar sem contrato de replay",
+    "proximity_flagged": "deduplicação pessoa/bag da sessão; com arquivo opt-in, sai com as "
+    "flags da pessoa (#192)",
     "contact_flagged": "deduplicação; posse tardia pode limpar contatos do dono; com arquivo "
-    "opt-in, sai quando a custódia fica terminal ou AMBIGUA (#192)",
+    "opt-in, sai quando a custódia fica terminal ou AMBIGUA, ou com as flags da pessoa (#192)",
     "together_since": "pares de pessoas; sai por distância ou ausência acima de party.max_gap_s",
     "pointed_bags": "teto MAX_APONTADAS; referência humana e pixel da âncora",
     "last_tracked": "apenas último feed; picking humano consulta caixas daquele quadro",

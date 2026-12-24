@@ -54,6 +54,7 @@ regra P3 se sobrou zero ou mais de um candidato.
 
 from __future__ import annotations
 
+import math
 import threading
 from collections.abc import Iterable, Iterator
 from dataclasses import asdict, dataclass, field, replace
@@ -62,7 +63,7 @@ from typing import NamedTuple
 
 from .ablation import NONE as SEM_ABLACAO
 from .ablation import Ablation, p3_guess
-from .alerts import AlertItem, build_queue
+from .alerts import DEFAULT_QUEUE_MAX_AGE_S, AlertItem, build_queue
 from .bag_registry import BagRegistry
 from .config import Config
 from .custody import resolve_removal, update_attendance
@@ -318,8 +319,18 @@ class _Session:
         *,
         terminal_archive: TerminalBagArchive | None = None,
         alias_idle_s: float | None = None,
+        queue_max_age_s: float | None = None,
         ablations: frozenset[Ablation] = SEM_ABLACAO,
     ) -> None:
+        if queue_max_age_s is not None:
+            if terminal_archive is None:
+                raise ValueError("prazo da fila exige arquivo terminal")
+            if not (math.isfinite(queue_max_age_s) and queue_max_age_s > 0):
+                raise ValueError("prazo da fila deve ser positivo e finito")
+        self.queue_max_age_s = (
+            DEFAULT_QUEUE_MAX_AGE_S if queue_max_age_s is None else queue_max_age_s
+        )
+        """Só age com arquivo terminal. Ver `esquece_fila_vencida`."""
         self.plane = plane
         self.config = config
         self.ablations = ablations
@@ -561,6 +572,27 @@ class _Session:
         if grupos:
             self.registry.archive_call("spill_parties", grupos)
             self.parties.forget(grupos)
+
+    def esquece_fila_vencida(self) -> None:
+        """Com arquivo, a pessoa cuja última flag venceu o prazo sai da fila (#192).
+
+        Só quem está fora de quadro há mais que a janela de ociosidade
+        (`pessoas_vistas`, podado em `guarda_grupos_ociosos`). Quem continua
+        em cena fica com a flag já decaída: apagá-la junto com a marca de
+        deduplicação a emitiria de novo com peso cheio, e tempo de permanência
+        viraria suspeição.
+
+        As marcas saem com as flags. Se ficassem, quem volta e encosta de novo
+        na mesma bagagem aberta não teria a flag antiga nem uma nova.
+        Nada vai ao disco. Um N3 segue no log como o evento de retirada; N1 e
+        N2 nunca geraram evento.
+        """
+        if not self.registry.archiving:
+            return
+        vencidas = set(self.flags.expire(self.t - self.queue_max_age_s, self.pessoas_vistas))
+        if vencidas:
+            self.contact_flagged = {c for c in self.contact_flagged if c[0] not in vencidas}
+            self.proximity_flagged = {c for c in self.proximity_flagged if c[0] not in vencidas}
 
     # --- grupos ---------------------------------------------------------
 
@@ -1326,6 +1358,7 @@ class LiveSession:
         events: EventLog | None = None,
         terminal_archive: TerminalBagArchive | None = None,
         alias_idle_s: float | None = None,
+        queue_max_age_s: float | None = None,
         ablations: frozenset[Ablation] = SEM_ABLACAO,
     ) -> None:
         self._plane = plane
@@ -1335,6 +1368,7 @@ class LiveSession:
             events=events,
             terminal_archive=terminal_archive,
             alias_idle_s=alias_idle_s,
+            queue_max_age_s=queue_max_age_s,
             ablations=ablations,
         )
         self._retention = self._s.registry.retention_status()
@@ -1391,6 +1425,7 @@ class LiveSession:
         s.registry.expire_idle_aliases(s.t)
         s.esquece_estado_encerrado()
         s.guarda_grupos_ociosos()
+        s.esquece_fila_vencida()
         if s.registry.archiving:
             s.gate.expire(s.t - s.registry.idle_s)
             s.linker.expire(s.t - s.registry.idle_s)

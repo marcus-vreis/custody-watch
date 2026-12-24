@@ -41,6 +41,7 @@ from urllib.parse import urlsplit
 import cv2
 
 from custody_watch.acesso import TOKEN_ENV, token_do_ambiente
+from custody_watch.alerts import DEFAULT_QUEUE_MAX_AGE_S
 from custody_watch.aovivo import (
     CameraAoVivo,
     detector_yolo,
@@ -191,6 +192,15 @@ def _argumentos() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--queue-max-age-s",
+        type=_positive_seconds,
+        help=(
+            "segundos desde a última flag até uma pessoa fora de quadro sair da fila "
+            f"(default {DEFAULT_QUEUE_MAX_AGE_S:g}); exige --archive-terminal-bags, "
+            "sem ele a fila guarda a sessão inteira"
+        ),
+    )
+    parser.add_argument(
         "--journal-part-records",
         type=_positive_int,
         default=10000,
@@ -262,6 +272,8 @@ def _argumentos() -> argparse.Namespace:
         parser.error("--archive-terminal-bags exige --journal-dir")
     if args.alias_idle_s is not None and not args.archive_terminal_bags:
         parser.error("--alias-idle-s exige --archive-terminal-bags")
+    if args.queue_max_age_s is not None and not args.archive_terminal_bags:
+        parser.error("--queue-max-age-s exige --archive-terminal-bags")
     if args.reconnect_attempts:
         if args.journal_dir is None:
             parser.error("--reconnect-attempts exige --journal-dir")
@@ -284,6 +296,7 @@ def _live_session(args, plane, config, log: EventLog, journal: JournalWriter | N
                 events=log,
                 terminal_archive=archive,
                 alias_idle_s=getattr(args, "alias_idle_s", None),
+                queue_max_age_s=getattr(args, "queue_max_age_s", None),
             )
         except (OSError, ValueError, sqlite3.Error) as error:
             raise TerminalArchiveUnavailable(

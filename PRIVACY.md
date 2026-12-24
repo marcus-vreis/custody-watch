@@ -66,6 +66,10 @@ Rotation only splits the journal into parts (`--journal-part-records`, default
 10000 records); it is not a retention limit. Source footage, clips and reports
 are yours to protect and delete; nothing below touches them.
 
+The operator queue lives only in memory. By default a flagged person stays in it
+until the session ends. With `--archive-terminal-bags`, a person out of view is
+dropped from it one hour after their latest flag (`--queue-max-age-s`).
+
 An optional purge runs as a separate command, and only with a policy the
 deployer chooses. There is no default period; picking one is the deployer's
 decision:
