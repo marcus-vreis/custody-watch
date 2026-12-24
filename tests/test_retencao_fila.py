@@ -169,6 +169,35 @@ def test_prazo_exige_arquivo_e_valor_positivo(tmp_path):
             )
 
 
+@pytest.mark.parametrize("tau_s", [1e308, 10**308], ids=["float", "int"])
+def test_prazo_derivado_que_estoura_e_recusado_como_o_explicito(tmp_path, tau_s):
+    """`tau_s` finito passa pela config, mas quatro vezes ele não cabe em float.
+
+    Com prazo infinito a fila nunca venceria, e em silêncio: justo o que ligar
+    o arquivo terminal promete evitar.
+    """
+    config = Config(flags=FlagConfig(tau_s=tau_s))
+    with pytest.raises(ValueError, match=r"prazo da fila deve ser positivo e finito.*tau_s"):
+        LiveSession(
+            plano_sintetico(),
+            config,
+            terminal_archive=TerminalBagArchive(tmp_path / "t.sqlite"),
+        )
+
+
+def test_tau_que_estoura_o_prazo_segue_valendo_onde_o_prazo_nao_sai_dele(tmp_path):
+    """Sem arquivo não há prazo, e com prazo pedido o derivado não entra."""
+    config = Config(flags=FlagConfig(tau_s=1e308))
+    LiveSession(plano_sintetico(), config)
+    sessao = LiveSession(
+        plano_sintetico(),
+        config,
+        terminal_archive=TerminalBagArchive(tmp_path / "t.sqlite"),
+        queue_max_age_s=600.0,
+    )
+    assert sessao._s.queue_max_age_s == 600.0
+
+
 def test_flag_da_cli_exige_arquivo_e_chega_a_sessao(tmp_path, monkeypatch):
     base = ["serve.py", "0", "--journal-dir", "unused"]
     monkeypatch.setattr("sys.argv", base)

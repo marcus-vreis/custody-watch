@@ -54,7 +54,6 @@ regra P3 se sobrou zero ou mais de um candidato.
 
 from __future__ import annotations
 
-import math
 import threading
 from collections.abc import Iterable, Iterator
 from dataclasses import asdict, dataclass, field, replace
@@ -65,7 +64,7 @@ from .ablation import NONE as SEM_ABLACAO
 from .ablation import Ablation, p3_guess
 from .alerts import QUEUE_MAX_AGE_TAUS, AlertItem, build_queue
 from .bag_registry import BagRegistry
-from .config import Config
+from .config import Config, is_finite
 from .custody import resolve_removal, update_attendance
 from .events import Event, EventKind, EventLog
 from .flags import FlagStore, flag_contact, flag_for_removal, flag_proximity
@@ -322,14 +321,21 @@ class _Session:
         queue_max_age_s: float | None = None,
         ablations: frozenset[Ablation] = SEM_ABLACAO,
     ) -> None:
-        if queue_max_age_s is not None:
-            if terminal_archive is None:
-                raise ValueError("prazo da fila exige arquivo terminal")
-            if not (math.isfinite(queue_max_age_s) and queue_max_age_s > 0):
-                raise ValueError("prazo da fila deve ser positivo e finito")
+        if queue_max_age_s is not None and terminal_archive is None:
+            raise ValueError("prazo da fila exige arquivo terminal")
         self.queue_max_age_s = (
             QUEUE_MAX_AGE_TAUS * config.flags.tau_s if queue_max_age_s is None else queue_max_age_s
         )
+        # O derivado também: `tau_s` finito e enorme estoura na multiplicação.
+        if terminal_archive is not None and not (
+            is_finite(self.queue_max_age_s) and self.queue_max_age_s > 0
+        ):
+            origem = (
+                f"; sem prazo pedido, ele é {QUEUE_MAX_AGE_TAUS} x flags.tau_s"
+                if queue_max_age_s is None
+                else ""
+            )
+            raise ValueError(f"prazo da fila deve ser positivo e finito{origem}")
         """Só age com arquivo terminal. Ver `esquece_fila_vencida`."""
         self.plane = plane
         self.config = config
