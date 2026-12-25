@@ -253,26 +253,66 @@ def wildtrack_position(position_id: int) -> Point:
     )
 
 
+def _wildtrack_intrinsic(path: Path) -> np.ndarray:
+    try:
+        storage = cv2.FileStorage(str(path), cv2.FILE_STORAGE_READ)
+    except (cv2.error, SystemError):  # o construtor embrulha o erro de parse em SystemError
+        raise ValueError("XML malformado") from None
+    try:
+        if not storage.isOpened():
+            raise ValueError("arquivo ausente ou ilegível")
+        node = storage.getNode("camera_matrix")
+        if node.empty():
+            raise ValueError("camera_matrix: campo obrigatório ausente")
+        try:
+            matrix = node.mat()
+        except cv2.error:
+            matrix = None
+    finally:
+        storage.release()
+    if matrix is None or matrix.shape != (3, 3) or not np.isfinite(matrix).all():
+        raise ValueError("camera_matrix: esperada matriz 3x3 de números finitos")
+    return matrix
+
+
+def _wildtrack_vector(xml: ET.Element, name: str) -> np.ndarray:
+    text = xml.findtext(name)
+    if text is None:
+        raise ValueError(f"{name}: campo obrigatório ausente")
+    try:
+        values = np.array([float(v) for v in text.split()])
+    except ValueError:
+        values = np.empty(0)
+    if values.shape != (3,) or not np.isfinite(values).all():
+        raise ValueError(f"{name}: esperados três números finitos")
+    return values
+
+
+def _wildtrack_extrinsic(path: Path) -> tuple[np.ndarray, np.ndarray]:
+    try:
+        xml = ET.parse(path).getroot()
+    except (ET.ParseError, LookupError) as error:  # LookupError: encoding declarado desconhecido
+        raise ValueError(f"XML malformado: {error}") from None
+    rotation, _ = cv2.Rodrigues(_wildtrack_vector(xml, "rvec"))
+    return rotation, _wildtrack_vector(xml, "tvec")
+
+
 def wildtrack_camera(root: Path, camera_id: str) -> SampleCamera:
     if camera_id not in [f"C{i}" for i in range(1, 8)]:
         raise ValueError("camera_id: esperado C1 a C7")
     index = int(camera_id[1:]) - 1
     name = f"CVLab{index + 1}" if index < 4 else f"IDIAP{index - 3}"
-    storage = cv2.FileStorage(
-        str(root / "calibrations" / "intrinsic_zero" / f"intr_{name}.xml"), cv2.FILE_STORAGE_READ
-    )
-    try:
-        intrinsic = storage.getNode("camera_matrix").mat()
-    finally:
-        storage.release()
-    xml = ET.parse(root / "calibrations" / "extrinsic" / f"extr_{name}.xml").getroot()
-    rotation, _ = cv2.Rodrigues(np.array([float(v) for v in xml.findtext("rvec").split()]))
-    translation = np.array([float(v) for v in xml.findtext("tvec").split()])
-    if intrinsic is None or translation.shape != (3,) or not np.isfinite(translation).all():
-        raise ValueError("calibração WILDTRACK inválida")
+    calibrations = root / "calibrations"
+    intrinsic_path = calibrations / "intrinsic_zero" / f"intr_{name}.xml"
+    with com_origem(intrinsic_path):
+        intrinsic = _wildtrack_intrinsic(intrinsic_path)
+    extrinsic_path = calibrations / "extrinsic" / f"extr_{name}.xml"
+    with com_origem(extrinsic_path):
+        rotation, translation = _wildtrack_extrinsic(extrinsic_path)
     # K[R1 R2 t] projeta chão em cm para pixels. A inversa precisa virar metros.
     world_to_pixel = intrinsic @ np.column_stack((rotation[:, :2], translation))
-    inverse = np.diag([0.01, 0.01, 1.0]) @ _matrix(world_to_pixel.tolist())
+    with com_origem(f"{intrinsic_path} e {extrinsic_path}"):
+        inverse = np.diag([0.01, 0.01, 1.0]) @ _matrix(world_to_pixel.tolist())
     center = -rotation.T @ translation / 100
     return SampleCamera(
         camera_id, GroundPlane(inverse), Point(float(center[0]), float(center[1])), 10, 1920, 1080

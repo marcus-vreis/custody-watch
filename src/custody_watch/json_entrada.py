@@ -16,12 +16,19 @@ from pathlib import Path
 from typing import Any
 
 
-def carrega_json(texto: str, origem: Path | str, **opcoes: Any) -> Any:
-    """`json.loads` que recusa com `ValueError`; `origem` abre a mensagem."""
+def carrega_json(texto: str, origem: Path | str | None, **opcoes: Any) -> Any:
+    """`json.loads` que recusa com `ValueError`; `origem` abre a mensagem.
+
+    JSON malformado continua `JSONDecodeError`, com o mesmo `doc` e a mesma posição.
+    `origem` nula é para quem já põe a origem na frente da recusa.
+    """
+    prefixo = "" if origem is None else f"{origem}: "
     try:
         return json.loads(texto, **opcoes)
+    except json.JSONDecodeError as erro:
+        raise json.JSONDecodeError(f"{prefixo}{erro.msg}", erro.doc, erro.pos) from None
     except RecursionError:
-        raise ValueError(f"{origem}: JSON aninhado demais") from None
+        raise ValueError(f"{prefixo}JSON aninhado demais") from None
 
 
 @contextmanager
