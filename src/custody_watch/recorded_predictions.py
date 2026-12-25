@@ -87,7 +87,7 @@ def _invalid_constant(value):
     raise ValueError(f"JSON: número não finito {value}")
 
 
-def _json(text: str, origem: Path | str) -> Any:
+def _json(text: str, origem: Path | str | None) -> Any:
     return carrega_json(text, origem, object_pairs_hook=_pairs, parse_constant=_invalid_constant)
 
 
@@ -226,7 +226,7 @@ def _frame(
     line: str, clock: dict, classes: list[str], previous: RecordedFrame | None
 ) -> RecordedFrame:
     row = _object(
-        _json(line, "quadro"),
+        _json(line, None),  # `_frames` já põe a linha na frente
         "quadro",
         {
             "schema_version",
