@@ -39,7 +39,44 @@ def reference_people(
     return truth_path, {person.track_id: [person.world.x, person.world.y] for person in people}
 
 
+def compare_contacts(
+    rows: list[dict], reference: dict[int, list[float]], truth_path: Path, source_frame: int
+) -> list[dict]:
+    """Erro de cada observação com evidência contra a posição anotada da mesma pessoa."""
+    comparisons = []
+    for row in rows:
+        if not row["evidence_present"]:
+            continue
+        if row["local_track_id"] not in reference:
+            raise ValueError(f"{truth_path}: pessoa {row['local_track_id']} ausente do quadro")
+        expected = reference[row["local_track_id"]]
+        projected = row["contact_projection_m"]
+        comparisons.append(
+            {
+                **row,
+                "source_frame": source_frame,
+                "reference_world_m": expected,
+                "reference_provenance": "ground_truth",
+                "contact_error_m": None if projected is None else math.dist(projected, expected),
+                "bbox_error_m": None
+                if row["bbox_projection_m"] is None
+                else math.dist(row["bbox_projection_m"], expected),
+            }
+        )
+    return comparisons
+
+
 def main(argv: list[str] | None = None) -> int:
+    """Mede e devolve o código de saída; fonte inválida vira mensagem, não traceback."""
+    try:
+        measure(argv)
+    except (ValueError, OSError) as error:
+        print(f"Medição recusada: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def measure(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     for dataset in ("nvidia", "wildtrack"):
         parser.add_argument(f"--{dataset}-registry", type=Path, required=True)
@@ -48,16 +85,6 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.output.exists():
         parser.error("output já existe; escolha arquivo novo")
-    try:
-        result = measure(args)
-    except (ValueError, OSError) as error:
-        print(f"Medição recusada: {error}", file=sys.stderr)
-        return 1
-    _write(result, args.output)
-    return 0
-
-
-def measure(args: argparse.Namespace) -> dict:
     repo = Path(__file__).resolve().parents[1]
     revision = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
@@ -97,28 +124,7 @@ def measure(args: argparse.Namespace) -> dict:
         rows = report.pop("observations")
         source = getattr(args, f"{dataset}_source")
         truth_path, reference = reference_people(dataset, source, camera_id, source_frame)
-        comparisons = []
-        for row in rows:
-            if not row["evidence_present"]:
-                continue
-            if row["local_track_id"] not in reference:
-                raise ValueError(f"{truth_path}: pessoa {row['local_track_id']} ausente do quadro")
-            expected = reference[row["local_track_id"]]
-            projected = row["contact_projection_m"]
-            comparisons.append(
-                {
-                    **row,
-                    "source_frame": source_frame,
-                    "reference_world_m": expected,
-                    "reference_provenance": "ground_truth",
-                    "contact_error_m": None
-                    if projected is None
-                    else math.dist(projected, expected),
-                    "bbox_error_m": None
-                    if row["bbox_projection_m"] is None
-                    else math.dist(row["bbox_projection_m"], expected),
-                }
-            )
+        comparisons = compare_contacts(rows, reference, truth_path, source_frame)
         errors = [
             row["contact_error_m"] for row in comparisons if row["contact_error_m"] is not None
         ]
@@ -138,12 +144,8 @@ def measure(args: argparse.Namespace) -> dict:
                 "selected_observations": comparisons,
             }
         )
-    return result
-
-
-def _write(result: dict, output_path: Path) -> None:
     serialized = json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
-    with output_path.open("x", encoding="utf-8", newline="\n") as output:
+    with args.output.open("x", encoding="utf-8", newline="\n") as output:
         output.write(serialized)
     print(
         json.dumps(

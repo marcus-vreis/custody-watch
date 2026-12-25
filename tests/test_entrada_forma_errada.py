@@ -62,14 +62,19 @@ def test_anotacao_de_forma_errada_so_sai_como_valueerror(tmp_path):
 
 @pytest.mark.parametrize("raiz", RAIZES)
 def test_anotacao_com_raiz_errada_diz_o_arquivo(tmp_path, raiz):
+    carrega = _anotacoes(tmp_path)
+
     with pytest.raises(ValueError, match=r"a\.json: esperado objeto JSON"):
-        _anotacoes(tmp_path)(raiz)
+        carrega(raiz)
 
 
 @pytest.mark.parametrize("sessao", [1, True, ["x"], None, ""])
 def test_anotacao_exige_sessao_em_texto(tmp_path, sessao):
+    carrega = _anotacoes(tmp_path)
+    trocado = troca(ANOTACAO, ("session",), sessao)
+
     with pytest.raises(ValueError, match=r"a\.json: campo 'session' obrigatório"):
-        _anotacoes(tmp_path)(troca(ANOTACAO, ("session",), sessao))
+        carrega(trocado)
 
 
 @pytest.mark.parametrize(
@@ -92,8 +97,11 @@ def test_anotacao_exige_sessao_em_texto(tmp_path, sessao):
     ids=rotulo,
 )
 def test_anotacao_diz_arquivo_e_campo(tmp_path, caminho, valor, trecho):
+    carrega = _anotacoes(tmp_path)
+    trocado = troca(ANOTACAO, caminho, valor)
+
     with pytest.raises(ValueError, match=rf"a\.json: {trecho}"):
-        _anotacoes(tmp_path)(troca(ANOTACAO, caminho, valor))
+        carrega(trocado)
 
 
 def test_anotacao_so_com_os_campos_obrigatorios_continua_valida(tmp_path):
@@ -137,8 +145,10 @@ def test_evento_de_forma_errada_so_sai_como_valueerror(tmp_path):
 
 @pytest.mark.parametrize("raiz", RAIZES)
 def test_evento_com_raiz_errada_diz_arquivo_e_linha(tmp_path, raiz):
+    carrega = _eventos(tmp_path)
+
     with pytest.raises(ValueError, match=r"e\.jsonl:3: evento: esperado objeto JSON"):
-        _eventos(tmp_path)(raiz)
+        carrega(raiz)
 
 
 @pytest.mark.parametrize(
@@ -160,8 +170,11 @@ def test_evento_com_raiz_errada_diz_arquivo_e_linha(tmp_path, raiz):
     ids=rotulo,
 )
 def test_evento_diz_arquivo_linha_e_campo(tmp_path, campo, valor, trecho):
+    carrega = _eventos(tmp_path)
+    trocado = troca(EVENTO, (campo,), valor)
+
     with pytest.raises(ValueError, match=rf"e\.jsonl:3: {campo}: {trecho}"):
-        _eventos(tmp_path)(troca(EVENTO, (campo,), valor))
+        carrega(trocado)
 
 
 def test_evento_sem_evidencia_continua_valido(tmp_path):
@@ -358,8 +371,10 @@ def test_fonte_wildtrack_de_forma_errada_so_sai_como_valueerror(tmp_path):
     ids=rotulo,
 )
 def test_calibracao_nvidia_diz_arquivo_e_campo(tmp_path, caminho, valor, trecho):
+    trocado = troca(SENSORES, caminho, valor)
+
     with pytest.raises(ValueError, match=rf"calibration\.json: .*{trecho}"):
-        _nvidia(tmp_path, "calibration.json", troca(SENSORES, caminho, valor))
+        _nvidia(tmp_path, "calibration.json", trocado)
 
 
 @pytest.mark.parametrize("arquivo", ["ground_truth.json", "ground_truth.prefix.json.part"])
@@ -399,8 +414,10 @@ def test_anotacao_nvidia_diz_arquivo_quadro_e_campo(tmp_path, arquivo, campo, va
     ids=rotulo,
 )
 def test_anotacao_wildtrack_diz_arquivo_e_campo(tmp_path, caminho, valor, trecho):
+    trocado = troca(PESSOAS, caminho, valor)
+
     with pytest.raises(ValueError, match=rf"00000000\.json: {trecho}"):
-        _wildtrack(tmp_path, troca(PESSOAS, caminho, valor))
+        _wildtrack(tmp_path, trocado)
 
 
 # --- arquivo terminal ----------------------------------------------------------------
@@ -484,9 +501,11 @@ def test_arquivo_terminal_de_forma_errada_so_sai_como_valueerror(tmp_path, docum
 )
 def test_arquivo_terminal_diz_o_campo(tmp_path, registro, caminho, valor, trecho):
     documento, insere, le = TERMINAIS[registro]
+    carrega = _terminal(tmp_path, insere, le)
+    trocado = troca(documento, caminho, valor)
 
     with pytest.raises(ValueError, match=rf"^arquivo terminal: {trecho}"):
-        _terminal(tmp_path, insere, le)(troca(documento, caminho, valor))
+        carrega(trocado)
 
 
 # --- retenção e webhook ----------------------------------------------------------------

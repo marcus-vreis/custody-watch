@@ -35,8 +35,10 @@ def _wildtrack(raiz, texto):
     ids=["raiz-objeto", "pessoa-numero", "sem-vistas", "aninhado"],
 )
 def test_anotacao_wildtrack_invalida_diz_o_arquivo(tmp_path, script, texto, trecho):
+    fonte = _wildtrack(tmp_path, texto)
+
     with pytest.raises(ValueError, match=rf"00000025\.json: {trecho}"):
-        script.reference_people("wildtrack", _wildtrack(tmp_path, texto), "C1", 25)
+        script.reference_people("wildtrack", fonte, "C1", 25)
 
 
 def test_anotacao_nvidia_invalida_diz_o_arquivo(tmp_path, script):
@@ -56,6 +58,13 @@ def test_anotacao_valida_devolve_as_posicoes(tmp_path, script):
 
     assert caminho.name == "00000025.json"
     assert posicoes == {7: pytest.approx([0.2, 0.2])}
+
+
+def test_pessoa_do_contato_ausente_do_gabarito_diz_qual(script):
+    linhas = [{"evidence_present": True, "local_track_id": 9}]
+
+    with pytest.raises(ValueError, match=r"00000025\.json: pessoa 9 ausente do quadro"):
+        script.compare_contacts(linhas, {7: [0.2, 0.2]}, Path("00000025.json"), 25)
 
 
 def test_entrada_invalida_sai_como_mensagem(tmp_path, capsys, script):
