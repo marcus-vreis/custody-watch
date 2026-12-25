@@ -482,6 +482,7 @@ def test_arquivo_terminal_de_forma_errada_so_sai_como_valueerror(tmp_path, docum
         ("bagagem", (), [], "esperado objeto JSON"),
         ("bagagem", ("anchor",), AUSENTE, "anchor: campo obrigatório ausente"),
         ("bagagem", ("anchor", "x"), True, "anchor.x: esperado número finito"),
+        ("bagagem", ("anchor", "z"), 0.0, r"anchor: campos desconhecidos \['z'\]"),
         ("bagagem", ("state",), 1, "state: estado desconhecido 1"),
         ("bagagem", ("owner_party",), "3", "owner_party: esperado inteiro ou null"),
         ("bagagem", ("last_seen",), None, "last_seen: esperado número finito"),

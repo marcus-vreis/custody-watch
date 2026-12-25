@@ -95,10 +95,13 @@ def _bagagem(payload: dict[str, Any]) -> Bag:
         if payload[nome] is not None:
             exige_numero(payload[nome], nome)
     candidatos = exige_lista(payload["occlusion_candidates"], "occlusion_candidates")
+    ancora = exige_objeto(payload["anchor"], "anchor")
+    if desconhecidos := ancora.keys() - {"x", "y"}:
+        raise ValueError(f"anchor: campos desconhecidos {sorted(desconhecidos)}")
     return Bag(
         **payload
         | {
-            "anchor": _ponto(exige_objeto(payload["anchor"], "anchor"), "anchor."),
+            "anchor": _ponto(ancora, "anchor."),
             "state": _estado(payload["state"]),
             "occlusion_candidates": {
                 exige_inteiro(pessoa, "occlusion_candidates") for pessoa in candidatos
