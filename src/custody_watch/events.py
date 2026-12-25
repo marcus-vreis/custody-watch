@@ -24,6 +24,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+from .json_entrada import carrega_json
+
 
 class EventKind(StrEnum):
     BAG_APPEARED = "bag_appeared"
@@ -155,7 +157,7 @@ class EventLog:
     @classmethod
     def from_jsonl(cls, path: Path | str) -> EventLog:
         events = [
-            Event.from_dict(json.loads(line))
+            Event.from_dict(carrega_json(line, path))
             for line in Path(path).read_text(encoding="utf-8").splitlines()
             if line.strip()
         ]

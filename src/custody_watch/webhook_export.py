@@ -41,6 +41,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from .journal_reader import validate_record
+from .json_entrada import carrega_json
 
 SECRET_ENV = "CUSTODY_WATCH_WEBHOOK_SECRET"
 MIN_SECRET_BYTES = 32
@@ -265,7 +266,7 @@ def load_cursor(path: Path | str, session_id: str) -> JournalCursor:
         raw = path.read_bytes()
         if len(raw) > MAX_CURSOR_BYTES:
             raise ValueError("cursor grande demais")
-        data = json.loads(raw.decode("utf-8"))
+        data = carrega_json(raw.decode("utf-8"), path)
         if not isinstance(data, dict) or data.keys() != {
             "version",
             "session_id",
