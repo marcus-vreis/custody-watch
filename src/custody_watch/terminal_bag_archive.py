@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
+from .json_entrada import carrega_json
 from .types import TERMINAL_BAG_STATES, Bag, BagState, Bond, Observation, Party, Point
 
 if TYPE_CHECKING:
@@ -27,6 +28,8 @@ SCHEMA_VERSION = 5
 """1: snapshots e tombstones; 2: aliases ociosos (#30); 3: grupos ociosos (#192);
 4: última observação de track ocioso no portão de plausibilidade (#192);
 5: janela de re-ID sem amostra de aparência de track ocioso (#192)."""
+
+_ORIGEM = "arquivo terminal"
 
 
 class TerminalArchiveUnavailable(OSError):
@@ -179,7 +182,7 @@ class TerminalBagArchive:
             ).fetchone()
         if row is None:
             return None
-        payload = json.loads(row[1])
+        payload = carrega_json(row[1], _ORIGEM)
         party = Party(
             party_id=int(payload["party_id"]),
             members={int(m): Bond(bond) for m, bond in payload["members"]},
@@ -213,7 +216,7 @@ class TerminalBagArchive:
             ).fetchone()
         if row is None:
             return None
-        payload = json.loads(row[0])
+        payload = carrega_json(row[0], _ORIGEM)
         return Observation(
             track_id, payload["cls"], Point(payload["x"], payload["y"]), payload["t"]
         )
@@ -259,7 +262,7 @@ class TerminalBagArchive:
             ).fetchone()
         if row is None:
             return None
-        payload = json.loads(row[0])
+        payload = carrega_json(row[0], _ORIGEM)
         return (
             payload["first_t"],
             payload["last_t"],
@@ -286,7 +289,7 @@ class TerminalBagArchive:
 
     @staticmethod
     def _decode(text: str, bag_id: int) -> Bag:
-        payload = json.loads(text)
+        payload = carrega_json(text, _ORIGEM)
         json.dumps(payload, allow_nan=False)
         payload["anchor"] = Point(**payload["anchor"])
         payload["state"] = BagState[payload["state"]]

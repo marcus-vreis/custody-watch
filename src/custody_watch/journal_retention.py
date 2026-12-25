@@ -212,7 +212,7 @@ def _first_record(path: Path) -> tuple[int, str, str] | None:
             return None
         record = json.loads(line.decode("utf-8"))
         return int(record["sequence"]), str(record["kind"]), str(record["segment_id"])
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
         return None
 
 
