@@ -17,7 +17,14 @@ import numpy as np
 from .calibration import load_calibration
 from .camera_registry import finite_number, load_camera_registry
 from .ground_plane import GroundPlane
-from .json_entrada import carrega_json
+from .json_entrada import (
+    carrega_json,
+    com_origem,
+    exige_campo,
+    exige_lista,
+    exige_objeto,
+    exige_texto,
+)
 from .multicamera_media import FrameImages
 from .multicamera_view import ReplayView
 from .recorded_predictions import file_digest
@@ -65,7 +72,7 @@ def _field(row, name):
     alternate = name.replace("_", " ")
     if name in row and alternate in row and name != alternate:
         raise ValueError(f"campo ambíguo: {name}")
-    return row[name] if name in row else row[alternate]
+    return row[name] if name in row else exige_campo(row, alternate)
 
 
 def _next_key(text: str, position: int, first: bool) -> int | None:
@@ -160,46 +167,78 @@ def _bbox(values):
     return box
 
 
+def _attributes(sensor: dict) -> dict:
+    values = {}
+    for index, value in enumerate(exige_lista(exige_campo(sensor, "attributes"), "attributes")):
+        label = f"attributes[{index}]"
+        item = exige_objeto(value, label)
+        name = exige_texto(exige_campo(item, "name", f"{label}."), f"{label}.name")
+        values[name] = exige_campo(item, "value", f"{label}.")
+    return values
+
+
+def _attribute(attrs: dict, name: str, convert):
+    """A fonte publica os números como texto; número JSON também serve, booleano não."""
+    value = exige_campo(attrs, name, "attributes.")
+    try:
+        if type(value) in (str, int, float):
+            return convert(value)
+    except (ValueError, OverflowError):
+        pass
+    raise ValueError(f"attributes.{name}: esperado número finito, recebido {value!r:.40}")
+
+
 def nvidia_camera(sensor: dict) -> SampleCamera:
-    camera_id = sensor["id"]
+    camera_id = exige_campo(sensor, "id")
     if not isinstance(camera_id, str) or not re.fullmatch(r"Camera_\d{4}", camera_id):
         raise ValueError("id: esperado Camera_NNNN")
-    attrs = {item["name"]: item["value"] for item in sensor["attributes"]}
-    fps = finite_number(float(attrs["fps"]), "fps da fonte")
-    width, height = int(attrs["frameWidth"]), int(attrs["frameHeight"])
+    attrs = _attributes(sensor)
+    fps = finite_number(_attribute(attrs, "fps", float), "fps da fonte")
+    width, height = _attribute(attrs, "frameWidth", int), _attribute(attrs, "frameHeight", int)
     if fps <= 0 or min(width, height) <= 0:
         raise ValueError("dimensões/fps da fonte precisam ser positivos")
+    coordinates = exige_objeto(exige_campo(sensor, "coordinates"), "coordinates")
     return SampleCamera(
         camera_id,
-        GroundPlane(_matrix(sensor["homography"])),
-        Point(*(finite_number(sensor["coordinates"][axis], "coordinates") for axis in ("x", "y"))),
+        GroundPlane(_matrix(exige_campo(sensor, "homography"))),
+        Point(
+            *(
+                finite_number(exige_campo(coordinates, axis, "coordinates."), "coordinates")
+                for axis in ("x", "y")
+            )
+        ),
         fps,
         width,
         height,
     )
 
 
+def _nvidia_person(row: dict, camera_id: str) -> AnnotatedPerson | None:
+    """A pessoa anotada, ou None se o objeto é de outra classe ou esta câmera não o vê."""
+    if exige_texto(_field(row, "object_type"), "object type").lower() != "person":
+        return None
+    views = exige_objeto(_field(row, "2d_bounding_box_visible"), "2d bounding box visible")
+    if camera_id not in views:
+        return None
+    location = _field(row, "3d_location")
+    if not isinstance(location, list) or len(location) != 3:
+        raise ValueError("3d location: esperado vetor de três valores")
+    return AnnotatedPerson(
+        _index(_field(row, "object_id"), "object id"),
+        _bbox(views[camera_id]),
+        Point(*(finite_number(v, "3d location") for v in location[:2])),
+    )
+
+
 def nvidia_observations(rows: list, camera_id: str) -> list[AnnotatedPerson]:
     people = []
-    for row in rows:
-        kind = _field(row, "object_type")
-        if not isinstance(kind, str):
-            raise ValueError("object type: esperado texto")
-        if kind.lower() != "person":
-            continue
-        views = _field(row, "2d_bounding_box_visible")
-        if camera_id not in views:
-            continue
-        location = _field(row, "3d_location")
-        if not isinstance(location, list) or len(location) != 3:
-            raise ValueError("3d location: esperado vetor de três valores")
-        people.append(
-            AnnotatedPerson(
-                _index(_field(row, "object_id"), "object id"),
-                _bbox(views[camera_id]),
-                Point(*(finite_number(v, "3d location") for v in location[:2])),
-            )
-        )
+    for index, row in enumerate(rows):
+        label = f"objeto[{index}]"
+        exige_objeto(row, label)
+        with com_origem(label):
+            person = _nvidia_person(row, camera_id)
+        if person is not None:
+            people.append(person)
     if len({person.track_id for person in people}) != len(people):
         raise ValueError("object id duplicado")
     return people
@@ -240,26 +279,50 @@ def wildtrack_camera(root: Path, camera_id: str) -> SampleCamera:
     )
 
 
+def _wildtrack_box(row: dict, view_index: int) -> list:
+    """As quatro coordenadas da vista pedida, que aparece exatamente uma vez."""
+    boxes = []
+    for index, view in enumerate(exige_lista(exige_campo(row, "views"), "views")):
+        label = f"views[{index}]"
+        exige_objeto(view, label)
+        number = _index(exige_campo(view, "viewNum", f"{label}."), f"{label}.viewNum")
+        if number == view_index:
+            keys = ("xmin", "ymin", "xmax", "ymax")
+            boxes.append([exige_campo(view, key, f"{label}.") for key in keys])
+    if len(boxes) != 1:
+        raise ValueError("viewNum ausente ou duplicado")
+    return boxes[0]
+
+
+def _wildtrack_person(row: dict, view_index: int) -> AnnotatedPerson | None:
+    """A pessoa anotada, ou None se esta vista não a enxerga."""
+    box = _wildtrack_box(row, view_index)
+    if box == [-1, -1, -1, -1]:
+        return None
+    return AnnotatedPerson(
+        _index(exige_campo(row, "personID"), "personID"),
+        _bbox(box),
+        wildtrack_position(exige_campo(row, "positionID")),
+    )
+
+
 def wildtrack_observations(rows: list, view_index: int) -> list[AnnotatedPerson]:
     people = []
-    for row in rows:
-        views = [view for view in row["views"] if view["viewNum"] == view_index]
-        if len(views) != 1:
-            raise ValueError("viewNum ausente ou duplicado")
-        view = views[0]
-        box = [view[key] for key in ("xmin", "ymin", "xmax", "ymax")]
-        if box == [-1, -1, -1, -1]:
-            continue
-        people.append(
-            AnnotatedPerson(
-                _index(row["personID"], "personID"),
-                _bbox(box),
-                wildtrack_position(row["positionID"]),
-            )
-        )
+    for index, row in enumerate(rows):
+        label = f"pessoa[{index}]"
+        exige_objeto(row, label)
+        with com_origem(label):
+            person = _wildtrack_person(row, view_index)
+        if person is not None:
+            people.append(person)
     if len({person.track_id for person in people}) != len(people):
         raise ValueError("personID duplicado")
     return people
+
+
+def read_wildtrack_frame(path: Path) -> list:
+    """As pessoas anotadas de um quadro; `wildtrack_observations` confere cada uma."""
+    return exige_lista(carrega_json(path.read_text(encoding="utf-8"), path), str(path))
 
 
 def _write(path: Path, value):
@@ -336,33 +399,64 @@ def _validate_request(dataset: str, frame_ids: list[int], camera_ids: list[str])
     return stride
 
 
+def _nvidia_cameras(data: dict, camera_ids: list[str]) -> list[SampleCamera]:
+    by_id = {}
+    for index, item in enumerate(exige_lista(exige_campo(data, "sensors"), "sensors")):
+        label = f"sensors[{index}]"
+        exige_objeto(item, label)
+        by_id[exige_texto(exige_campo(item, "id", f"{label}."), f"{label}.id")] = item
+    cameras = []
+    for camera_id in camera_ids:
+        if camera_id not in by_id:
+            raise ValueError(f"sensors: câmera {camera_id} ausente")
+        with com_origem(camera_id):
+            cameras.append(nvidia_camera(by_id[camera_id]))
+    return cameras
+
+
+def _nvidia_frame(truth: dict, frame_id: int, camera_id: str) -> list[AnnotatedPerson]:
+    label = f"frame {frame_id}"
+    if str(frame_id) not in truth:
+        raise ValueError(f"{label} ausente")
+    rows = exige_lista(truth[str(frame_id)], label)
+    with com_origem(label):
+        return nvidia_observations(rows, camera_id)
+
+
 def _load_nvidia(source: Path, frame_ids: list[int], camera_ids: list[str], inputs: set):
     calibration_path = source / "calibration.json"
-    sensors = carrega_json(calibration_path.read_text(encoding="utf-8"), calibration_path)[
-        "sensors"
-    ]
-    by_id = {item["id"]: item for item in sensors}
-    cameras = [nvidia_camera(by_id[c]) for c in camera_ids]
+    calibration = carrega_json(calibration_path.read_text(encoding="utf-8"), calibration_path)
+    exige_objeto(calibration, str(calibration_path))
+    with com_origem(calibration_path):
+        cameras = _nvidia_cameras(calibration, camera_ids)
     truth_path = source / "ground_truth.prefix.json.part"
     if truth_path.is_file():
         truth = read_nvidia_prefix(truth_path, frame_ids)
     else:
         truth_path = source / "ground_truth.json"
         truth = carrega_json(truth_path.read_text(encoding="utf-8"), truth_path)
-    observations = {
-        c.camera_id: [nvidia_observations(truth[str(i)], c.camera_id) for i in frame_ids]
-        for c in cameras
-    }
+        exige_objeto(truth, str(truth_path))
+    with com_origem(truth_path):
+        observations = {
+            c.camera_id: [_nvidia_frame(truth, i, c.camera_id) for i in frame_ids] for c in cameras
+        }
     inputs.update([calibration_path, truth_path])
     return cameras, observations
+
+
+def _wildtrack_frame(path: Path, rows: list, view_index: int) -> list[AnnotatedPerson]:
+    with com_origem(path):
+        return wildtrack_observations(rows, view_index)
 
 
 def _load_wildtrack(source: Path, frame_ids: list[int], camera_ids: list[str], inputs: set):
     cameras = [wildtrack_camera(source, c) for c in camera_ids]
     truth_files = [source / "annotations_positions" / f"{i:08d}.json" for i in frame_ids]
-    truth = [carrega_json(path.read_text(encoding="utf-8"), path) for path in truth_files]
+    truth = [(path, read_wildtrack_frame(path)) for path in truth_files]
     observations = {
-        c.camera_id: [wildtrack_observations(rows, int(c.camera_id[1:]) - 1) for rows in truth]
+        c.camera_id: [
+            _wildtrack_frame(path, rows, int(c.camera_id[1:]) - 1) for path, rows in truth
+        ]
         for c in cameras
     }
     inputs.update(truth_files)

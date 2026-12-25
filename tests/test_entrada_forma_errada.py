@@ -7,10 +7,12 @@ import pytest
 from custody_watch.annotations import load_annotations
 from custody_watch.calibration import load_calibration
 from custody_watch.events import EventLog
+from custody_watch.public_multicamera import _load_nvidia, _load_wildtrack
 from custody_watch.recorded_predictions import load_recording
 from custody_watch.reid import SIGNATURE_SIZE
 from tests.forma_errada import AUSENTE, rotulo, troca, vazamentos
 from tests.recorded_fixture import make_recording, reference, write_json
+from tests.test_public_multicamera import _wildtrack_fixture
 
 RAIZES = [[], 1, "x", None]
 
@@ -251,3 +253,140 @@ def test_inteiro_que_nao_cabe_em_float_diz_o_campo(gravacao):
         carrega(troca(manifesto, ("clock", "fps"), 10**400))
     with pytest.raises(ValueError, match="predictions linha 1: timestamp: esperado número finito"):
         com_arquivo("predictions", troca(QUADRO, ("t",), 10**400))
+
+
+# --- multicâmera pública ------------------------------------------------------------
+
+CAMERAS_NVIDIA = ["Camera_0000", "Camera_0001"]
+SENSORES = {
+    "sensors": [
+        {
+            "id": camera,
+            "homography": [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+            "coordinates": {"x": 1, "y": 2},
+            "attributes": [
+                {"name": "fps", "value": "30"},
+                {"name": "frameWidth", "value": "1920"},
+                {"name": "frameHeight", "value": "1080"},
+            ],
+        }
+        for camera in CAMERAS_NVIDIA
+    ]
+}
+OBJETOS = {
+    str(quadro): [
+        {
+            "object type": "Person",
+            "object id": 7,
+            "3d location": [2, 3, 1],
+            "2d bounding box visible": {"Camera_0000": [10, 20, 30, 40]},
+        }
+    ]
+    for quadro in (0, 3)
+}
+PESSOAS = [
+    {
+        "personID": 7,
+        "positionID": 300,
+        "views": [
+            {"viewNum": 0, "xmin": 10, "ymin": 20, "xmax": 30, "ymax": 40},
+            {"viewNum": 1, "xmin": -1, "ymin": -1, "xmax": -1, "ymax": -1},
+        ],
+    }
+]
+
+
+def _nvidia(tmp_path, arquivo, documento):
+    _grava(tmp_path / "calibration.json", SENSORES)
+    if arquivo != "ground_truth.prefix.json.part":
+        _grava(tmp_path / "ground_truth.json", OBJETOS)
+    _grava(tmp_path / arquivo, documento)
+    return _load_nvidia(tmp_path, [0, 3], CAMERAS_NVIDIA, set())
+
+
+def _wildtrack(tmp_path, documento):
+    if not (tmp_path / "calibrations").is_dir():
+        _wildtrack_fixture(tmp_path)
+    _grava(tmp_path / "annotations_positions" / "00000000.json", documento)
+    return _load_wildtrack(tmp_path, [0], ["C1", "C2"], set())
+
+
+@pytest.mark.parametrize(
+    ("arquivo", "documento"),
+    [
+        ("calibration.json", SENSORES),
+        ("ground_truth.json", OBJETOS),
+        ("ground_truth.prefix.json.part", OBJETOS),
+    ],
+)
+def test_fonte_nvidia_de_forma_errada_so_sai_como_valueerror(tmp_path, arquivo, documento):
+    assert vazamentos(documento, lambda novo: _nvidia(tmp_path, arquivo, novo)) == []
+
+
+def test_fonte_wildtrack_de_forma_errada_so_sai_como_valueerror(tmp_path):
+    assert vazamentos(PESSOAS, lambda novo: _wildtrack(tmp_path, novo)) == []
+
+
+@pytest.mark.parametrize(
+    ("caminho", "valor", "trecho"),
+    [
+        ((), [], "esperado objeto JSON"),
+        (("sensors",), AUSENTE, "sensors: campo obrigatório ausente"),
+        (("sensors",), {}, "sensors: esperada lista"),
+        (("sensors", 1), 1, r"sensors\[1\]: esperado objeto JSON"),
+        (("sensors", 0, "id"), ["x"], r"sensors\[0\]\.id: esperado texto"),
+        (("sensors", 1), AUSENTE, "sensors: câmera Camera_0001 ausente"),
+        (("sensors", 0, "homography"), AUSENTE, "Camera_0000: homography: campo obrigatório"),
+        (("sensors", 0, "coordinates"), [1, 2], "Camera_0000: coordinates: esperado objeto"),
+        (("sensors", 0, "coordinates", "y"), AUSENTE, r"coordinates\.y: campo obrigatório"),
+        (("sensors", 0, "attributes", 1), 1, r"attributes\[1\]: esperado objeto JSON"),
+        (("sensors", 0, "attributes", 0), AUSENTE, r"attributes\.fps: campo obrigatório"),
+        (("sensors", 0, "attributes", 0, "value"), True, r"attributes\.fps: esperado número"),
+        (("sensors", 0, "attributes", 1, "value"), None, r"attributes\.frameWidth: esperado n"),
+    ],
+    ids=rotulo,
+)
+def test_calibracao_nvidia_diz_arquivo_e_campo(tmp_path, caminho, valor, trecho):
+    with pytest.raises(ValueError, match=rf"calibration\.json: .*{trecho}"):
+        _nvidia(tmp_path, "calibration.json", troca(SENSORES, caminho, valor))
+
+
+@pytest.mark.parametrize("arquivo", ["ground_truth.json", "ground_truth.prefix.json.part"])
+@pytest.mark.parametrize(
+    ("campo", "valor", "trecho"),
+    [
+        ("object type", AUSENTE, "object type: campo obrigatório ausente"),
+        ("object id", True, "object id: esperado inteiro"),
+        ("3d location", AUSENTE, "3d location: campo obrigatório ausente"),
+        ("2d bounding box visible", "x", "2d bounding box visible: esperado objeto JSON"),
+    ],
+    ids=rotulo,
+)
+def test_anotacao_nvidia_diz_arquivo_quadro_e_campo(tmp_path, arquivo, campo, valor, trecho):
+    documento = troca(OBJETOS, ("3", 0, campo), valor)
+
+    with pytest.raises(ValueError, match=rf"ground_truth\..*: frame 3: objeto\[0\]: {trecho}"):
+        _nvidia(tmp_path, arquivo, documento)
+
+
+@pytest.mark.parametrize(
+    ("caminho", "valor", "trecho"),
+    [
+        ((), {}, "esperada lista"),
+        ((0,), 1, r"pessoa\[0\]: esperado objeto JSON"),
+        ((0, "personID"), AUSENTE, r"pessoa\[0\]: personID: campo obrigatório ausente"),
+        ((0, "positionID"), True, r"pessoa\[0\]: positionID: esperado inteiro"),
+        ((0, "views"), {}, r"pessoa\[0\]: views: esperada lista"),
+        ((0, "views", 1), None, r"pessoa\[0\]: views\[1\]: esperado objeto JSON"),
+        ((0, "views", 1, "viewNum"), True, r"pessoa\[0\]: views\[1\]\.viewNum: esperado inteiro"),
+        (
+            (0, "views", 0, "xmax"),
+            AUSENTE,
+            r"pessoa\[0\]: views\[0\]\.xmax: campo obrigatório ausente",
+        ),
+    ],
+    ids=rotulo,
+)
+def test_anotacao_wildtrack_diz_arquivo_e_campo(tmp_path, caminho, valor, trecho):
+    with pytest.raises(ValueError, match=rf"00000000\.json: {trecho}"):
+        _wildtrack(tmp_path, troca(PESSOAS, caminho, valor))

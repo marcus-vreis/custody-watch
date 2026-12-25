@@ -6,28 +6,58 @@ import argparse
 import json
 import math
 import subprocess
+import sys
 from pathlib import Path
 
 from custody_watch.camera_registry import load_camera_registry
 from custody_watch.ground_contact_evaluation import evaluate_ground_contacts
 from custody_watch.ground_contacts import load_ground_contacts
+from custody_watch.json_entrada import com_origem
 from custody_watch.public_multicamera import (
     nvidia_observations,
     read_nvidia_prefix,
+    read_wildtrack_frame,
     wildtrack_observations,
 )
 from custody_watch.recorded_predictions import file_digest
 
 
-def main():
+def reference_people(
+    dataset: str, source: Path, camera_id: str, source_frame: int
+) -> tuple[Path, dict[int, list[float]]]:
+    """(arquivo do gabarito, posição no chão de cada pessoa que a câmera vê no quadro)."""
+    if dataset == "nvidia":
+        truth_path = source / "ground_truth.prefix.json.part"
+        rows = read_nvidia_prefix(truth_path, [source_frame])[str(source_frame)]
+        with com_origem(truth_path):
+            people = nvidia_observations(rows, camera_id)
+    else:
+        truth_path = source / "annotations_positions" / f"{source_frame:08d}.json"
+        rows = read_wildtrack_frame(truth_path)
+        with com_origem(truth_path):
+            people = wildtrack_observations(rows, 0)
+    return truth_path, {person.track_id: [person.world.x, person.world.y] for person in people}
+
+
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     for dataset in ("nvidia", "wildtrack"):
         parser.add_argument(f"--{dataset}-registry", type=Path, required=True)
         parser.add_argument(f"--{dataset}-source", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True, help="arquivo JSON novo")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.output.exists():
         parser.error("output já existe; escolha arquivo novo")
+    try:
+        result = measure(args)
+    except (ValueError, OSError) as error:
+        print(f"Medição recusada: {error}", file=sys.stderr)
+        return 1
+    _write(result, args.output)
+    return 0
+
+
+def measure(args: argparse.Namespace) -> dict:
     repo = Path(__file__).resolve().parents[1]
     revision = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
@@ -66,18 +96,13 @@ def main():
         report = evaluate_ground_contacts(registry, contacts)
         rows = report.pop("observations")
         source = getattr(args, f"{dataset}_source")
-        if dataset == "nvidia":
-            truth_path = source / "ground_truth.prefix.json.part"
-            truth = read_nvidia_prefix(truth_path, [source_frame])
-            people = nvidia_observations(truth[str(source_frame)], camera_id)
-        else:
-            truth_path = source / "annotations_positions" / f"{source_frame:08d}.json"
-            people = wildtrack_observations(json.loads(truth_path.read_text(encoding="utf-8")), 0)
-        reference = {person.track_id: [person.world.x, person.world.y] for person in people}
+        truth_path, reference = reference_people(dataset, source, camera_id, source_frame)
         comparisons = []
         for row in rows:
             if not row["evidence_present"]:
                 continue
+            if row["local_track_id"] not in reference:
+                raise ValueError(f"{truth_path}: pessoa {row['local_track_id']} ausente do quadro")
             expected = reference[row["local_track_id"]]
             projected = row["contact_projection_m"]
             comparisons.append(
@@ -113,8 +138,12 @@ def main():
                 "selected_observations": comparisons,
             }
         )
+    return result
+
+
+def _write(result: dict, output_path: Path) -> None:
     serialized = json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
-    with args.output.open("x", encoding="utf-8", newline="\n") as output:
+    with output_path.open("x", encoding="utf-8", newline="\n") as output:
         output.write(serialized)
     print(
         json.dumps(
@@ -133,4 +162,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
