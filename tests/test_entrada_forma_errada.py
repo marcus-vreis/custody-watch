@@ -420,6 +420,109 @@ def test_anotacao_wildtrack_diz_arquivo_e_campo(tmp_path, caminho, valor, trecho
         _wildtrack(tmp_path, trocado)
 
 
+INTRINSECO = "intrinsic_zero/intr_CVLab1.xml"
+EXTRINSECO = "extrinsic/extr_CVLab1.xml"
+
+
+def _matriz_xml(dados, linhas=3, nome="camera_matrix"):
+    return (
+        f'<?xml version="1.0"?>\n<opencv_storage>\n<{nome} type_id="opencv-matrix">'
+        f"<rows>{linhas}</rows><cols>{linhas}</cols><dt>d</dt>"
+        f"<data>{dados}</data></{nome}>\n</opencv_storage>\n"
+    )
+
+
+def _pose_xml(rvec="<rvec>0 0 0</rvec>", tvec="<tvec>0 0 1000</tvec>"):
+    return f"<opencv_storage>{rvec}{tvec}</opencv_storage>"
+
+
+MATRIZ = "100. 0. 0. 0. 100. 0. 0. 0. 1."
+
+
+def _camera_wildtrack(tmp_path, arquivo, texto):
+    _wildtrack_fixture(tmp_path)
+    (tmp_path / "calibrations" / arquivo).write_text(texto, encoding="utf-8")
+    return _load_wildtrack(tmp_path, [0], ["C1", "C2"], set())
+
+
+@pytest.mark.parametrize(
+    ("arquivo", "texto", "trecho"),
+    [
+        (EXTRINSECO, "", "XML malformado"),
+        (EXTRINSECO, "<opencv_storage><rvec>", "XML malformado"),
+        (EXTRINSECO, '<?xml version="1.0" encoding="xpto"?><a/>', "XML malformado"),
+        (EXTRINSECO, _pose_xml(rvec=""), "rvec: campo obrigatório ausente"),
+        (EXTRINSECO, _pose_xml(tvec=""), "tvec: campo obrigatório ausente"),
+        (EXTRINSECO, _pose_xml(rvec="<rvec/>"), "rvec: esperados três números finitos"),
+        (EXTRINSECO, _pose_xml(rvec="<rvec>a 0 0</rvec>"), "rvec: esperados três números finitos"),
+        (EXTRINSECO, _pose_xml(rvec="<rvec>0 0</rvec>"), "rvec: esperados três números finitos"),
+        (EXTRINSECO, _pose_xml(tvec="<tvec>0 b 0</tvec>"), "tvec: esperados três números finitos"),
+        (
+            EXTRINSECO,
+            _pose_xml(tvec="<tvec>nan 0 0</tvec>"),
+            "tvec: esperados três números finitos",
+        ),
+        (INTRINSECO, "", "XML malformado"),
+        (INTRINSECO, _matriz_xml(MATRIZ)[:120], "XML malformado"),
+        (INTRINSECO, _matriz_xml(MATRIZ, nome="outra"), "camera_matrix: campo obrigatório ausente"),
+        (
+            INTRINSECO,
+            '<?xml version="1.0"?>\n'
+            "<opencv_storage><camera_matrix>5</camera_matrix></opencv_storage>",
+            "camera_matrix: esperada matriz 3x3",
+        ),
+        (INTRINSECO, _matriz_xml("1. 0. 0. 1.", linhas=2), "camera_matrix: esperada matriz 3x3"),
+        (INTRINSECO, _matriz_xml("1. 0."), "camera_matrix: esperada matriz 3x3"),
+        (
+            INTRINSECO,
+            _matriz_xml(MATRIZ.replace("100.", "abc")),
+            "camera_matrix: esperada matriz 3x3",
+        ),
+        (
+            INTRINSECO,
+            _matriz_xml(MATRIZ.replace("100.", ".Nan")),
+            "camera_matrix: esperada matriz 3x3",
+        ),
+        (INTRINSECO, _matriz_xml("0. " * 9), "homography: matriz singular"),
+    ],
+    ids=[
+        "extr-vazio",
+        "extr-cortado",
+        "extr-encoding-desconhecido",
+        "sem-rvec",
+        "sem-tvec",
+        "rvec-vazio",
+        "rvec-texto",
+        "rvec-curto",
+        "tvec-texto",
+        "tvec-nan",
+        "intr-vazio",
+        "intr-cortado",
+        "sem-camera_matrix",
+        "matriz-escalar",
+        "matriz-2x2",
+        "matriz-incompleta",
+        "matriz-texto",
+        "matriz-nan",
+        "matriz-singular",
+    ],
+)
+def test_calibracao_wildtrack_quebrada_diz_arquivo_e_campo(tmp_path, arquivo, texto, trecho):
+    with pytest.raises(ValueError) as erro:
+        _camera_wildtrack(tmp_path, arquivo, texto)
+
+    assert arquivo.rpartition("/")[2] in str(erro.value)
+    assert trecho in str(erro.value)
+
+
+def test_intrinseco_wildtrack_ausente_diz_o_arquivo(tmp_path):
+    _wildtrack_fixture(tmp_path)
+    (tmp_path / "calibrations" / INTRINSECO).unlink()
+
+    with pytest.raises(ValueError, match=r"intr_CVLab1\.xml: arquivo ausente ou ilegível"):
+        _load_wildtrack(tmp_path, [0], ["C1", "C2"], set())
+
+
 # --- arquivo terminal ----------------------------------------------------------------
 
 BAGAGEM = {
