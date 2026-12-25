@@ -13,9 +13,19 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from .events import Event, EventKind, EventLog
-from .json_entrada import carrega_json
+from .json_entrada import (
+    carrega_json,
+    exige_booleano,
+    exige_campo,
+    exige_id,
+    exige_lista,
+    exige_numero,
+    exige_objeto,
+    exige_texto,
+)
 
 DEFAULT_SLACK_BEFORE_S = 1.0
 
@@ -94,25 +104,32 @@ def save_annotations(events: list[GroundTruthEvent], path: Path | str, session: 
     return path
 
 
+def _evento_anotado(item: Any, rotulo: str) -> GroundTruthEvent:
+    exige_objeto(item, rotulo)
+    base = f"{rotulo}."
+    t_end = item.get("t_end")
+    return GroundTruthEvent(
+        kind=EventKind.de_json(exige_campo(item, "kind", base), f"{base}kind"),
+        t=exige_numero(exige_campo(item, "t", base), f"{base}t"),
+        t_end=None if t_end is None else exige_numero(t_end, f"{base}t_end"),
+        truncated=exige_booleano(item.get("truncated", False), f"{base}truncated"),
+        bag=exige_id(item.get("bag"), f"{base}bag"),
+        subject=exige_id(item.get("subject"), f"{base}subject"),
+        note=exige_texto(item.get("note", ""), f"{base}note"),
+    )
+
+
 def load_annotations(path: Path | str) -> list[GroundTruthEvent]:
     """Carrega anotação. Exige `session` — daqui a seis meses ninguém lembra de
     que gravação o arquivo veio."""
     data = carrega_json(Path(path).read_text(encoding="utf-8"), path)
-    if not data.get("session"):
+    if not isinstance(data, dict):
+        raise ValueError(f"{path}: esperado objeto JSON de anotação")
+    if not isinstance(data.get("session"), str) or not data["session"]:
         raise ValueError(f"{path}: campo 'session' obrigatório e não vazio")
 
-    return [
-        GroundTruthEvent(
-            kind=EventKind(item["kind"]),
-            t=float(item["t"]),
-            t_end=None if item.get("t_end") is None else float(item["t_end"]),
-            truncated=bool(item.get("truncated", False)),
-            bag=item.get("bag"),
-            subject=item.get("subject"),
-            note=item.get("note", ""),
-        )
-        for item in data.get("events", [])
-    ]
+    items = exige_lista(data.get("events", []), f"{path}: events")
+    return [_evento_anotado(item, f"{path}: events[{i}]") for i, item in enumerate(items)]
 
 
 def match_events(

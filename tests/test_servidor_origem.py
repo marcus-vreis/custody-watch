@@ -446,3 +446,54 @@ def test_numero_nao_finito_devolve_400_em_json(com_sessao, rota, corpo):
     assert status == 400
     _erro_em_json(tipo, resposta)
     assert sessao.anchors() == []
+
+
+# --- JSON de forma errada -------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("troca", "trecho"),
+    [
+        ({"x": None}, "x: esperado número finito"),
+        ({"x": True}, "x: esperado número finito"),
+        ({"y": "0.5"}, "y: esperado número finito"),
+        ({"y": [0.5]}, "y: esperado número finito"),
+        ({"bagagem": True}, "bagagem: esperado inteiro"),
+        ({"bagagem": 1.9}, "bagagem: esperado inteiro"),
+        ({"bagagem": {}}, "bagagem: esperado inteiro"),
+    ],
+)
+def test_campo_de_tipo_errado_diz_o_campo_e_nao_aponta(com_sessao, troca, trecho):
+    """`int(true)` é 1: o pedido torto mirava a bagagem 1."""
+    sessao, servidor = com_sessao
+    _, _, corpo = _pede(servidor.porta, "POST", "/ancora", CLIQUE, JSON)
+    pedido = {"bagagem": json.loads(corpo)["bagagem"], "x": 0.5, "y": 0.49} | troca
+
+    status, tipo, resposta = _pede(servidor.porta, "POST", "/dono", _json(pedido), JSON)
+
+    assert status == 400
+    assert _erro_em_json(tipo, resposta) == trecho
+    (bagagem,) = sessao.anchors()
+    assert bagagem.owner_party is None
+
+
+@pytest.mark.parametrize("campo", ["x", "y", "bagagem"])
+def test_campo_ausente_diz_o_campo(com_sessao, campo):
+    _, servidor = com_sessao
+    pedido = {"bagagem": 1, "x": 0.5, "y": 0.49}
+    del pedido[campo]
+
+    status, tipo, resposta = _pede(servidor.porta, "POST", "/dono", _json(pedido), JSON)
+
+    assert status == 400
+    assert _erro_em_json(tipo, resposta) == f"{campo}: campo obrigatório ausente"
+
+
+@pytest.mark.parametrize("corpo", [b"[]", b"1", b'"x"', b"null"])
+def test_raiz_que_nao_e_objeto_devolve_400(com_sessao, corpo):
+    _, servidor = com_sessao
+
+    status, tipo, resposta = _pede(servidor.porta, "POST", "/ancora", corpo, JSON)
+
+    assert status == 400
+    assert _erro_em_json(tipo, resposta) == "esperado um objeto JSON"

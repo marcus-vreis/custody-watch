@@ -155,6 +155,11 @@ def _parse_correspondences(path: Path, correspondencias: object) -> tuple[list, 
     return pixels, mundo
 
 
+def _stripped_text(value: object) -> str:
+    """Vazio para o que não é texto: `str(None)` viraria a câmera "None"."""
+    return value.strip() if isinstance(value, str) else ""
+
+
 def load_calibration(path: Path | str) -> Calibration:
     # O caminho vem da linha de comando. Resolver antes de abrir tira o
     # relativo e o `..` do meio, e a checagem de arquivo comum transforma
@@ -171,11 +176,11 @@ def load_calibration(path: Path | str) -> Calibration:
     if not isinstance(data, dict):
         raise ValueError(f"{path}: esperado objeto JSON de calibração")
 
-    camera = str(data.get("camera", "")).strip()
+    camera = _stripped_text(data.get("camera"))
     if not camera:
         raise ValueError(f"{path}: campo 'camera' obrigatório e não vazio")
 
-    note = str(data.get("note", "")).strip()
+    note = _stripped_text(data.get("note"))
     if not note:
         raise ValueError(
             f"{path}: campo 'note' obrigatório — registre como o chão foi medido, "

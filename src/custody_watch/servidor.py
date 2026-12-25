@@ -36,6 +36,7 @@ from .acesso import (
     cookie_de_sessao,
     token_valido,
 )
+from .json_entrada import exige_campo, exige_inteiro, exige_numero
 from .orchestrator import LiveSession
 from .painel import Painel
 
@@ -386,7 +387,9 @@ class _Atendente(BaseHTTPRequestHandler):
             if rota == "/ancora":
                 bagagem = sessao.aponta_bagagem(px, py)
             else:
-                bagagem = sessao.aponta_dono(int(pedido["bagagem"]), px, py)
+                # `int()` aceitaria `true` como bagagem 1.
+                alvo = exige_inteiro(exige_campo(pedido, "bagagem"), "bagagem")
+                bagagem = sessao.aponta_dono(alvo, px, py)
         except (ValueError, KeyError, TypeError, OverflowError) as erro:
             # OverflowError: inteiro do JSON grande demais para virar float.
             self._recusa(400, str(erro) or "pedido inválido")
@@ -487,7 +490,7 @@ def _ponto(pedido: dict, tamanho: tuple[float, float]) -> tuple[float, float]:
     """A fração clicada vira pixel do quadro. Fora de [0,1] é engano: o clique
     saiu da imagem, e projetar isso apontaria um lugar que a câmera não vê."""
     largura, altura = tamanho
-    x, y = float(pedido["x"]), float(pedido["y"])
+    x, y = (exige_numero(exige_campo(pedido, eixo), eixo) for eixo in ("x", "y"))
     if not (0.0 <= x <= 1.0 and 0.0 <= y <= 1.0):
         raise ValueError(f"clique fora do quadro: ({x}, {y})")
     return x * largura, y * altura

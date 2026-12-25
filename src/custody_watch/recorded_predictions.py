@@ -54,12 +54,11 @@ def _text(value: Any, label: str) -> str:
 
 
 def _number(value: Any, label: str, minimum=0.0, positive=False) -> float:
-    if (
-        type(value) not in (int, float)
-        or not math.isfinite(value)
-        or value < minimum
-        or (positive and value == minimum)
-    ):
+    try:
+        finite = type(value) in (int, float) and math.isfinite(value)
+    except OverflowError:  # inteiro do JSON grande demais para virar float
+        finite = False
+    if not finite or value < minimum or (positive and value == minimum):
         raise ValueError(f"{label}: esperado número finito {'>' if positive else '>='} {minimum}")
     return float(value)
 

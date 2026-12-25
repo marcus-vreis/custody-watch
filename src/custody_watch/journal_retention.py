@@ -211,9 +211,12 @@ def _first_record(path: Path) -> tuple[int, str, str] | None:
         if not line.endswith(b"\n"):
             return None
         record = json.loads(line.decode("utf-8"))
-        return int(record["sequence"]), str(record["kind"]), str(record["segment_id"])
+        sequence, kind, segment = record["sequence"], record["kind"], record["segment_id"]
     except (OSError, ValueError, KeyError, TypeError, RecursionError):
         return None
+    if type(sequence) is not int or not isinstance(kind, str) or not isinstance(segment, str):
+        return None
+    return sequence, kind, segment
 
 
 def _boundary(session: _Session) -> PurgedPrefix | None:

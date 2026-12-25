@@ -393,9 +393,9 @@ def test_camera_wildtrack_invalida_recusa_antes_de_criar_a_saida(tmp_path):
     assert not (tmp_path / "out").exists()
 
 
-def test_quadro_ou_camera_ausentes_na_fonte_nvidia_sao_keyerror(tmp_path):
+def test_quadro_ou_camera_ausentes_na_fonte_nvidia_dizem_o_que_falta(tmp_path):
     source = _nvidia_source(tmp_path / "source")
-    with pytest.raises(KeyError):
+    with pytest.raises(ValueError, match=r"ground_truth\.json: frame 6 ausente"):
         build_sample(
             "nvidia",
             source,
@@ -404,7 +404,7 @@ def test_quadro_ou_camera_ausentes_na_fonte_nvidia_sao_keyerror(tmp_path):
             ["Camera_0000", "Camera_0001"],
             code_revision="rev",
         )
-    with pytest.raises(KeyError):
+    with pytest.raises(ValueError, match="sensors: câmera Camera_0009 ausente"):
         build_sample(
             "nvidia",
             source,

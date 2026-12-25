@@ -70,6 +70,8 @@ def main() -> int:
     # Caixa anotada: o piso de resolução do detector não se aplica.
     try:
         config = annotated_config(load_config(args.config) if args.config else Config())
+        # Todas antes de rodar: a anotação inválida do último clipe não custa os outros.
+        anotacoes = {s: load_annotations(ANOTACOES / f"{s}.json") for s in SCENARIOS}
     except (ValueError, OSError) as erro:
         print(erro, file=sys.stderr)
         return 1
@@ -97,7 +99,7 @@ def main() -> int:
     maior_abandono = 0.0
 
     for scenario in SCENARIOS:
-        verdade = load_annotations(ANOTACOES / f"{scenario}.json")
+        verdade = anotacoes[scenario]
         resultado = run_session(load_clip(DATA, scenario, with_appearance=True), plane, config)
         minutos += resultado.duration_s / 60.0
 
