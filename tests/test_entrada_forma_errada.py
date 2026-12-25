@@ -5,8 +5,12 @@ import json
 import pytest
 
 from custody_watch.annotations import load_annotations
+from custody_watch.calibration import load_calibration
 from custody_watch.events import EventLog
+from custody_watch.recorded_predictions import load_recording
+from custody_watch.reid import SIGNATURE_SIZE
 from tests.forma_errada import AUSENTE, rotulo, troca, vazamentos
+from tests.recorded_fixture import make_recording, reference, write_json
 
 RAIZES = [[], 1, "x", None]
 
@@ -151,3 +155,99 @@ def test_evento_sem_evidencia_continua_valido(tmp_path):
     log = _eventos(tmp_path)(troca(EVENTO, ("evidence",), AUSENTE))
 
     assert [evento.evidence for evento in log] == [{"distance_m": 4.2}, {}]
+
+
+# --- calibração -------------------------------------------------------------------
+
+CALIBRACAO = {
+    "camera": "cam",
+    "note": "medida com trena",
+    "correspondences": [
+        {"pixel": [x, y], "world": [x / 100, y / 100]}
+        for x, y in [(0, 0), (800, 0), (0, 600), (800, 600)]
+    ],
+}
+
+
+@pytest.mark.parametrize("campo", ["camera", "note"])
+@pytest.mark.parametrize("valor", [None, True, 1, ["x"], {"a": 1}, AUSENTE], ids=rotulo)
+def test_calibracao_exige_camera_e_nota_em_texto(tmp_path, campo, valor):
+    """`str(None)` passava por nome de câmera: a calibração ficava da câmera "None"."""
+    caminho = _grava(tmp_path / "c.json", troca(CALIBRACAO, (campo,), valor))
+
+    with pytest.raises(ValueError, match=rf"c\.json: campo '{campo}' obrigatório"):
+        load_calibration(caminho)
+
+
+# --- manifesto e predições gravadas -----------------------------------------------
+
+QUADRO = {
+    "schema_version": 1,
+    "frame_index": 0,
+    "t": 0.0,
+    "status": "observed",
+    "detections": [
+        {
+            "track_id": 1,
+            "cls": "person",
+            "bbox": [0, 0, 1, 2],
+            "touches_bottom": False,
+            "appearance": [0.5] * SIGNATURE_SIZE,
+        }
+    ],
+}
+
+
+ANOTACAO_DA_GRAVACAO = {"session": "synthetic-deposit", "events": ANOTACAO["events"]}
+
+
+@pytest.fixture
+def gravacao(tmp_path):
+    """(manifesto, função que troca um arquivo referenciado e recarrega a gravação)."""
+    caminho = make_recording(tmp_path / "gravacao")
+    manifesto = json.loads(caminho.read_text(encoding="utf-8"))
+
+    def carrega(novo):
+        write_json(caminho, novo)
+        return load_recording(caminho)
+
+    def com_arquivo(chave, documento):
+        arquivo = _grava(caminho.with_name(f"novo-{chave}"), documento)
+        if chave == "geometry":
+            valor = {"kind": "calibration", "file": reference(arquivo)}
+        else:
+            valor = manifesto[chave] | reference(arquivo)
+        return carrega(manifesto | {chave: valor})
+
+    return manifesto, carrega, com_arquivo
+
+
+def test_manifesto_de_forma_errada_so_sai_como_valueerror(gravacao):
+    manifesto, carrega, _ = gravacao
+
+    assert vazamentos(manifesto, carrega) == []
+
+
+@pytest.mark.parametrize(
+    ("chave", "documento"),
+    [
+        ("annotations", ANOTACAO_DA_GRAVACAO),
+        ("geometry", CALIBRACAO),
+        ("config", {"party": {"min_extent_m": 2.0}}),
+        ("predictions", QUADRO),
+    ],
+    ids=["anotacoes", "calibracao", "config", "predicoes"],
+)
+def test_arquivo_da_gravacao_de_forma_errada_so_sai_como_valueerror(gravacao, chave, documento):
+    *_, com_arquivo = gravacao
+
+    assert vazamentos(documento, lambda novo: com_arquivo(chave, novo)) == []
+
+
+def test_inteiro_que_nao_cabe_em_float_diz_o_campo(gravacao):
+    manifesto, carrega, com_arquivo = gravacao
+
+    with pytest.raises(ValueError, match="clock.fps: esperado número finito"):
+        carrega(troca(manifesto, ("clock", "fps"), 10**400))
+    with pytest.raises(ValueError, match="predictions linha 1: timestamp: esperado número finito"):
+        com_arquivo("predictions", troca(QUADRO, ("t",), 10**400))
