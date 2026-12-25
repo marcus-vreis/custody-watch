@@ -13,12 +13,23 @@ import sqlite3
 import threading
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, fields
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-from .json_entrada import carrega_json
+from .json_entrada import (
+    carrega_json,
+    com_origem,
+    exige_booleano,
+    exige_campo,
+    exige_id,
+    exige_inteiro,
+    exige_lista,
+    exige_numero,
+    exige_objeto,
+    exige_texto,
+)
 from .types import TERMINAL_BAG_STATES, Bag, BagState, Bond, Observation, Party, Point
 
 if TYPE_CHECKING:
@@ -30,6 +41,70 @@ SCHEMA_VERSION = 5
 5: janela de re-ID sem amostra de aparência de track ocioso (#192)."""
 
 _ORIGEM = "arquivo terminal"
+_BAG_FIELDS = frozenset(field.name for field in fields(Bag))
+
+
+def _registro(texto: str) -> dict[str, Any]:
+    return exige_objeto(carrega_json(texto, _ORIGEM), _ORIGEM)
+
+
+def _numero(payload: dict[str, Any], nome: str) -> float:
+    return exige_numero(exige_campo(payload, nome), nome)
+
+
+def _ponto(payload: dict[str, Any], base: str = "") -> Point:
+    x, y = (exige_numero(exige_campo(payload, eixo, base), f"{base}{eixo}") for eixo in ("x", "y"))
+    return Point(x, y)
+
+
+def _estado(valor: Any) -> BagState:
+    if not isinstance(valor, str) or valor not in BagState.__members__:
+        raise ValueError(f"state: estado desconhecido {valor!r}")
+    return BagState[valor]
+
+
+def _membro(par: Any, rotulo: str) -> tuple[int, Bond]:
+    if not isinstance(par, list) or len(par) != 2:
+        raise ValueError(f"{rotulo}: esperado par de id e vínculo")
+    pessoa, vinculo = par
+    if vinculo not in [bond.value for bond in Bond]:
+        raise ValueError(f"{rotulo}: vínculo desconhecido {vinculo!r}")
+    return exige_inteiro(pessoa, rotulo), Bond(vinculo)
+
+
+def _grupo(payload: dict[str, Any]) -> Party:
+    membros = exige_lista(exige_campo(payload, "members"), "members")
+    return Party(
+        party_id=exige_inteiro(exige_campo(payload, "party_id"), "party_id"),
+        members=dict(_membro(par, f"members[{i}]") for i, par in enumerate(membros)),
+    )
+
+
+def _bagagem(payload: dict[str, Any]) -> Bag:
+    """Confere os tipos de todos os campos de `Bag`, que o dataclass não confere."""
+    for nome in sorted(_BAG_FIELDS):
+        exige_campo(payload, nome)
+    if desconhecidos := payload.keys() - _BAG_FIELDS:
+        raise ValueError(f"campos desconhecidos {sorted(desconhecidos)}")
+    exige_inteiro(payload["bag_id"], "bag_id")
+    exige_id(payload["owner_party"], "owner_party")
+    exige_booleano(payload["apontada"], "apontada")
+    for nome in ("last_seen", "anchored_at"):
+        exige_numero(payload[nome], nome)
+    for nome in ("unattended_since", "occluded_since", "moved_since"):
+        if payload[nome] is not None:
+            exige_numero(payload[nome], nome)
+    candidatos = exige_lista(payload["occlusion_candidates"], "occlusion_candidates")
+    return Bag(
+        **payload
+        | {
+            "anchor": _ponto(exige_objeto(payload["anchor"], "anchor"), "anchor."),
+            "state": _estado(payload["state"]),
+            "occlusion_candidates": {
+                exige_inteiro(pessoa, "occlusion_candidates") for pessoa in candidatos
+            },
+        }
+    )
 
 
 class TerminalArchiveUnavailable(OSError):
@@ -182,11 +257,9 @@ class TerminalBagArchive:
             ).fetchone()
         if row is None:
             return None
-        payload = carrega_json(row[1], _ORIGEM)
-        party = Party(
-            party_id=int(payload["party_id"]),
-            members={int(m): Bond(bond) for m, bond in payload["members"]},
-        )
+        payload = _registro(row[1])
+        with com_origem(_ORIGEM):
+            party = _grupo(payload)
         if str(party.party_id) != row[0] or track_id not in party.members:
             raise ValueError("grupo ocioso inválido")
         return party
@@ -216,10 +289,10 @@ class TerminalBagArchive:
             ).fetchone()
         if row is None:
             return None
-        payload = carrega_json(row[0], _ORIGEM)
-        return Observation(
-            track_id, payload["cls"], Point(payload["x"], payload["y"]), payload["t"]
-        )
+        payload = _registro(row[0])
+        with com_origem(_ORIGEM):
+            cls = exige_texto(exige_campo(payload, "cls"), "cls")
+            return Observation(track_id, cls, _ponto(payload), _numero(payload, "t"))
 
     def unspill_observation(self, track_id: int) -> None:
         """Esquece a observação guardada, que voltou à RAM do portão."""
@@ -262,13 +335,14 @@ class TerminalBagArchive:
             ).fetchone()
         if row is None:
             return None
-        payload = carrega_json(row[0], _ORIGEM)
-        return (
-            payload["first_t"],
-            payload["last_t"],
-            Point(payload["x"], payload["y"]),
-            int(payload["seq"]),
-        )
+        payload = _registro(row[0])
+        with com_origem(_ORIGEM):
+            return (
+                _numero(payload, "first_t"),
+                _numero(payload, "last_t"),
+                _ponto(payload),
+                exige_inteiro(exige_campo(payload, "seq"), "seq"),
+            )
 
     def unspill_reid_window(self, track_id: int) -> None:
         """Esquece a janela guardada, que voltou à RAM do religador."""
@@ -289,12 +363,9 @@ class TerminalBagArchive:
 
     @staticmethod
     def _decode(text: str, bag_id: int) -> Bag:
-        payload = carrega_json(text, _ORIGEM)
-        json.dumps(payload, allow_nan=False)
-        payload["anchor"] = Point(**payload["anchor"])
-        payload["state"] = BagState[payload["state"]]
-        payload["occlusion_candidates"] = set(payload["occlusion_candidates"])
-        bag = Bag(**payload)
+        payload = _registro(text)
+        with com_origem(_ORIGEM):
+            bag = _bagagem(payload)
         if bag.bag_id != bag_id or bag.state not in TERMINAL_BAG_STATES:
             raise ValueError("snapshot terminal inválido")
         return bag

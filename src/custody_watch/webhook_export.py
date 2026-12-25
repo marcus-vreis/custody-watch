@@ -53,6 +53,7 @@ SIGNATURE_TOLERANCE_S = 300
 RETRYABLE_4XX = frozenset({408, 429})
 DESTINATION_ERRORS = frozenset({401, 403, 404, 405, 407, 410, 421})
 MAX_CURSOR_BYTES = 4096
+_MAX_OFFSET = 2**63 - 1  # acima disso o `seek` não aceita
 _OVERSIZE_CHUNK = 65536
 
 # Evidências conhecidas (custody.py, party.py, bag_registry.py, orchestrator.py).
@@ -186,7 +187,10 @@ class ExportConfig:
 
 
 def _finite_number(value: Any) -> bool:
-    return type(value) in (int, float) and math.isfinite(value)
+    try:
+        return type(value) in (int, float) and math.isfinite(value)
+    except OverflowError:  # inteiro do JSON grande demais para virar float
+        return False
 
 
 def _filter_evidence(evidence: dict[str, Any]) -> dict[str, Any]:
@@ -275,11 +279,14 @@ def load_cursor(path: Path | str, session_id: str) -> JournalCursor:
             "next_sequence",
         }:
             raise ValueError("campos do cursor")
-        if data["version"] != 1 or data["session_id"] != session_id:
+        version = data["version"]
+        if type(version) is not int or version != 1 or data["session_id"] != session_id:
             raise ValueError("cursor de outra versão ou sessão")
         numbers = [data["part"], data["offset"], data["next_sequence"]]
         if any(type(n) is not int or n < 0 for n in numbers) or data["part"] > 999999:
             raise ValueError("posição do cursor")
+        if data["offset"] > _MAX_OFFSET:
+            raise ValueError("offset do cursor")
     except (OSError, ValueError) as error:
         raise WebhookConfigError(f"cursor recusado: {type(error).__name__}") from None
     return JournalCursor(session_id, *numbers)

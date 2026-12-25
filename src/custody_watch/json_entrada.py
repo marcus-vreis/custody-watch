@@ -75,6 +75,12 @@ def exige_numero(valor: Any, rotulo: str) -> float:
     return float(valor)
 
 
+def exige_inteiro(valor: Any, rotulo: str) -> int:
+    if type(valor) is not int:
+        raise ValueError(f"{rotulo}: esperado inteiro")
+    return valor
+
+
 def exige_id(valor: Any, rotulo: str) -> int | None:
     """Id de track, bagagem ou grupo; `null` é a ausência declarada dele."""
     if valor is not None and type(valor) is not int:

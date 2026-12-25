@@ -1,15 +1,26 @@
 """JSON válido com forma errada sai como a recusa do leitor, com origem e campo na mensagem."""
 
 import json
+import sqlite3
+from contextlib import closing
 
 import pytest
 
 from custody_watch.annotations import load_annotations
 from custody_watch.calibration import load_calibration
 from custody_watch.events import EventLog
+from custody_watch.journal_reader import validate_record
+from custody_watch.journal_retention import _first_record
 from custody_watch.public_multicamera import _load_nvidia, _load_wildtrack
 from custody_watch.recorded_predictions import load_recording
 from custody_watch.reid import SIGNATURE_SIZE
+from custody_watch.terminal_bag_archive import TerminalBagArchive
+from custody_watch.webhook_export import (
+    WebhookConfigError,
+    build_payload,
+    iter_confirmed,
+    load_cursor,
+)
 from tests.forma_errada import AUSENTE, rotulo, troca, vazamentos
 from tests.recorded_fixture import make_recording, reference, write_json
 from tests.test_public_multicamera import _wildtrack_fixture
@@ -390,3 +401,138 @@ def test_anotacao_nvidia_diz_arquivo_quadro_e_campo(tmp_path, arquivo, campo, va
 def test_anotacao_wildtrack_diz_arquivo_e_campo(tmp_path, caminho, valor, trecho):
     with pytest.raises(ValueError, match=rf"00000000\.json: {trecho}"):
         _wildtrack(tmp_path, troca(PESSOAS, caminho, valor))
+
+
+# --- arquivo terminal ----------------------------------------------------------------
+
+BAGAGEM = {
+    "bag_id": 1,
+    "anchor": {"x": 1.0, "y": 2.0},
+    "state": "RETIRADA_DONO",
+    "owner_party": 3,
+    "last_seen": 9.0,
+    "anchored_at": 1.0,
+    "unattended_since": None,
+    "apontada": False,
+    "occluded_since": 4.0,
+    "occlusion_candidates": [1, 2],
+    "moved_since": None,
+}
+TERMINAIS = {
+    "bagagem": (BAGAGEM, "INSERT INTO bags VALUES ('1', ?)", lambda a: a.get(1)),
+    "portao": (
+        {"cls": "person", "x": 1.0, "y": 2.0, "t": 3.0},
+        "INSERT INTO idle_gate VALUES ('1', ?)",
+        lambda a: a.idle_observation(1),
+    ),
+    "reid": (
+        {"first_t": 1.0, "last_t": 2.0, "x": 1.0, "y": 2.0, "seq": 3},
+        "INSERT INTO idle_reid VALUES ('1', ?)",
+        lambda a: a.idle_reid_window(1),
+    ),
+    "grupo": (
+        {"party_id": 1, "members": [[1, "strong"], [2, "weak"]]},
+        "INSERT INTO idle_parties VALUES ('1', ?)",
+        lambda a: a.idle_party_of(1),
+    ),
+}
+
+
+def _terminal(tmp_path, insere, le):
+    """Função que troca o registro 1 do arquivo pelo documento e o lê de volta."""
+    arquivo = TerminalBagArchive(tmp_path / "terminal.sqlite")
+
+    def carrega(documento):
+        with closing(sqlite3.connect(arquivo.path)) as conexao, conexao:
+            for tabela in ("bags", "idle_gate", "idle_reid", "idle_party_members", "idle_parties"):
+                conexao.execute(f"DELETE FROM {tabela}")
+            conexao.execute(insere, (json.dumps(documento),))
+            if "idle_parties" in insere:
+                conexao.execute("INSERT INTO idle_party_members VALUES ('1', '1')")
+        return le(arquivo)
+
+    return carrega
+
+
+@pytest.mark.parametrize(("documento", "insere", "le"), TERMINAIS.values(), ids=TERMINAIS)
+def test_arquivo_terminal_de_forma_errada_so_sai_como_valueerror(tmp_path, documento, insere, le):
+    assert vazamentos(documento, _terminal(tmp_path, insere, le)) == []
+
+
+@pytest.mark.parametrize(
+    ("registro", "caminho", "valor", "trecho"),
+    [
+        ("bagagem", (), [], "esperado objeto JSON"),
+        ("bagagem", ("anchor",), AUSENTE, "anchor: campo obrigatório ausente"),
+        ("bagagem", ("anchor", "x"), True, "anchor.x: esperado número finito"),
+        ("bagagem", ("state",), 1, "state: estado desconhecido 1"),
+        ("bagagem", ("owner_party",), "3", "owner_party: esperado inteiro ou null"),
+        ("bagagem", ("last_seen",), None, "last_seen: esperado número finito"),
+        ("bagagem", ("apontada",), 0, "apontada: esperado booleano"),
+        ("bagagem", ("occlusion_candidates", 0), None, "occlusion_candidates: esperado inteiro"),
+        ("bagagem", ("cor",), "azul", r"campos desconhecidos \['cor'\]"),
+        ("portao", ("cls",), 1, "cls: esperado texto"),
+        ("portao", ("t",), "3", "t: esperado número finito"),
+        ("reid", ("first_t",), AUSENTE, "first_t: campo obrigatório ausente"),
+        ("reid", ("seq",), 1.5, "seq: esperado inteiro"),
+        ("grupo", ("party_id",), True, "party_id: esperado inteiro"),
+        ("grupo", ("members",), {}, "members: esperada lista"),
+        ("grupo", ("members", 0), 1, r"members\[0\]: esperado par de id e vínculo"),
+        ("grupo", ("members", 1, 1), "forte", r"members\[1\]: vínculo desconhecido 'forte'"),
+    ],
+    ids=rotulo,
+)
+def test_arquivo_terminal_diz_o_campo(tmp_path, registro, caminho, valor, trecho):
+    documento, insere, le = TERMINAIS[registro]
+
+    with pytest.raises(ValueError, match=rf"^arquivo terminal: {trecho}"):
+        _terminal(tmp_path, insere, le)(troca(documento, caminho, valor))
+
+
+# --- retenção e webhook ----------------------------------------------------------------
+
+REGISTRO = {
+    "schema_version": 1,
+    "session_id": "sessao",
+    "segment_id": "s1",
+    "sequence": 0,
+    "kind": "event",
+    "payload": EVENTO,
+}
+
+
+@pytest.mark.parametrize("sequencia", [float("inf"), None, [], True, "0", 1.5], ids=rotulo)
+def test_retencao_trata_sequencia_de_forma_errada_como_nao_verificavel(tmp_path, sequencia):
+    parte = _grava(tmp_path / "000001.jsonl", troca(REGISTRO, ("sequence",), sequencia))
+
+    assert _first_record(parte) is None
+
+
+def test_webhook_descarta_evidencia_que_nao_cabe_em_float():
+    """O registro é válido no journal; o número gigante derrubava o exportador."""
+    evidencia = {"distance_m": 10**400, "elapsed_s": 3.0, "anchor": [1.0, 10**400]}
+    registro = troca(REGISTRO, ("payload", "evidence"), evidencia)
+    validate_record(registro)
+
+    assert build_payload(registro)["event"]["evidence"] == {"elapsed_s": 3.0}
+
+
+CURSOR = {"version": 1, "session_id": "sessao", "part": 0, "offset": 0, "next_sequence": 0}
+
+
+def test_cursor_de_forma_errada_so_sai_como_recusa(tmp_path):
+    def carrega(documento):
+        cursor = load_cursor(_grava(tmp_path / "cursor.json", documento), "sessao")
+        return list(iter_confirmed(tmp_path, cursor, 65536))
+
+    _grava(tmp_path / "000000.jsonl", REGISTRO)
+
+    assert vazamentos(CURSOR, carrega, WebhookConfigError) == []
+
+
+@pytest.mark.parametrize(("campo", "valor"), [("version", True), ("offset", 2**63)])
+def test_cursor_recusa_versao_booleana_e_offset_que_nao_e_posicao(tmp_path, campo, valor):
+    cursor = _grava(tmp_path / "cursor.json", CURSOR | {campo: valor})
+
+    with pytest.raises(WebhookConfigError, match="cursor recusado"):
+        load_cursor(cursor, "sessao")
