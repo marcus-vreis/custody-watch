@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -104,6 +105,20 @@ def test_log_round_trip_jsonl(tmp_path):
     log.to_jsonl(caminho)
 
     assert list(EventLog.from_jsonl(caminho)) == list(log)
+
+
+@pytest.mark.parametrize(
+    "separador",
+    ["\u2028", "\u2029", "\x85", "\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\r", "\n", "\r\n"],
+    ids=ascii,
+)
+def test_separador_de_linha_na_evidencia_sobrevive_a_ida_e_volta(tmp_path, separador):
+    """Linha de JSONL termina só em LF; o JSON não escapa U+0085, U+2028 e U+2029."""
+    evento = replace(make_event(), evidence={"nota": f"antes{separador}depois"})
+    caminho = tmp_path / "eventos.jsonl"
+    EventLog([evento, make_event(t_start=40.0)]).to_jsonl(caminho)
+
+    assert list(EventLog.from_jsonl(caminho)) == [evento, make_event(t_start=40.0)]
 
 
 def test_jsonl_tem_uma_linha_por_evento(tmp_path):
