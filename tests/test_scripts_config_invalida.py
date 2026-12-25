@@ -61,3 +61,29 @@ def test_config_invalida_sai_como_mensagem(tmp_path, script, conteudo, trecho):
     assert trecho in resultado.stderr
     assert "Traceback" not in resultado.stderr
     assert resultado.stdout == ""
+
+
+@pytest.mark.parametrize(
+    ("conteudo", "trecho"),
+    [
+        ("[]", "esperado objeto JSON"),
+        ('{"session": "x", "events": [{"kind": "bag_unattended"}]}', "events[0].t: campo"),
+        ('{"events": []}', "campo 'session' obrigatório"),
+        (None, "LeftBag.json"),
+    ],
+    ids=["raiz-lista", "sem-t", "sem-sessao", "inexistente"],
+)
+def test_anotacao_invalida_sai_como_mensagem(tmp_path, conteudo, trecho):
+    """`evaluate.py` lia a anotação fora do `try` da config: saía como traceback."""
+    anotacoes = tmp_path / "data" / "annotations" / "caviar"
+    anotacoes.mkdir(parents=True)
+    if conteudo is not None:
+        (anotacoes / "LeftBag.json").write_text(conteudo, encoding="utf-8")
+
+    resultado = _roda(tmp_path, "evaluate.py")
+
+    assert resultado.returncode == 1, resultado.stderr
+    assert "LeftBag.json" in resultado.stderr
+    assert trecho in resultado.stderr
+    assert "Traceback" not in resultado.stderr
+    assert resultado.stdout == ""

@@ -24,7 +24,14 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from .json_entrada import carrega_json
+from .json_entrada import (
+    carrega_json,
+    com_origem,
+    exige_campo,
+    exige_id,
+    exige_numero,
+    exige_objeto,
+)
 
 
 class EventKind(StrEnum):
@@ -40,6 +47,13 @@ class EventKind(StrEnum):
     PARTY_JOINED_STRONG = "party_joined_strong"
     PARTY_JOINED_WEAK = "party_joined_weak"
     TRACK_RELINKED = "track_relinked"
+
+    @classmethod
+    def de_json(cls, valor: Any, rotulo: str = "kind") -> EventKind:
+        """O tipo escrito no arquivo; o que não existe é recusado com o campo na mensagem."""
+        if not isinstance(valor, str) or valor not in cls:
+            raise ValueError(f"{rotulo}: tipo de evento desconhecido {valor!r}")
+        return cls(valor)
 
 
 @dataclass(frozen=True)
@@ -73,14 +87,15 @@ class Event:
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any]) -> Event:
+        payload = exige_objeto(payload, "evento")
         return cls(
-            kind=EventKind(payload["kind"]),
-            t_start=float(payload["t_start"]),
-            t_end=float(payload["t_end"]),
-            subject=payload["subject"],
-            bag=payload["bag"],
-            party=payload["party"],
-            evidence=dict(payload.get("evidence", {})),
+            kind=EventKind.de_json(exige_campo(payload, "kind")),
+            t_start=exige_numero(exige_campo(payload, "t_start"), "t_start"),
+            t_end=exige_numero(exige_campo(payload, "t_end"), "t_end"),
+            subject=exige_id(exige_campo(payload, "subject"), "subject"),
+            bag=exige_id(exige_campo(payload, "bag"), "bag"),
+            party=exige_id(exige_campo(payload, "party"), "party"),
+            evidence=dict(exige_objeto(payload.get("evidence", {}), "evidence")),
         )
 
 
@@ -156,9 +171,12 @@ class EventLog:
 
     @classmethod
     def from_jsonl(cls, path: Path | str) -> EventLog:
-        events = [
-            Event.from_dict(carrega_json(line, path))
-            for line in Path(path).read_text(encoding="utf-8").splitlines()
-            if line.strip()
-        ]
+        events = []
+        for number, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
+            if not line.strip():
+                continue
+            origem = f"{path}:{number}"
+            payload = carrega_json(line, origem)
+            with com_origem(origem):
+                events.append(Event.from_dict(payload))
         return cls(events)
