@@ -15,7 +15,19 @@ from pathlib import Path
 
 import numpy as np
 
+from custody_watch.json_entrada import (
+    carrega_json,
+    com_origem,
+    exige_booleano,
+    exige_campo,
+    exige_inteiro,
+    exige_numero,
+    exige_objeto,
+    exige_texto,
+)
+
 SUMMARY_FILE = "summary.json"
+SNAPSHOTS_FILE = "snapshots.jsonl"
 ROOT = Path(__file__).resolve().parents[1]
 COLLECTIONS = (
     "missing",
@@ -39,9 +51,71 @@ CASES = (
 )
 
 
+def _objeto(dados, nome, base=""):
+    return exige_objeto(exige_campo(dados, nome, base), f"{base}{nome}")
+
+
+def _contagem(dados, nome, base=""):
+    """Inteiro que também cabe em float, porque as contagens viram arrays."""
+    valor = exige_inteiro(exige_campo(dados, nome, base), f"{base}{nome}")
+    exige_numero(valor, f"{base}{nome}")
+    return valor
+
+
+def _row(line, origem):
+    row = exige_objeto(carrega_json(line, origem), origem)
+    with com_origem(origem):
+        counts = _objeto(row, "counts")
+        return {
+            "input_frames": _contagem(row, "input_frames"),
+            "counts": {name: _contagem(counts, name, "counts.") for name in COLLECTIONS},
+        }
+
+
 def _rows(directory):
-    with (directory / "snapshots.jsonl").open(encoding="utf-8") as handle:
-        return [json.loads(line) for line in handle if line.strip()]
+    path = directory / SNAPSHOTS_FILE
+    with path.open(encoding="utf-8") as handle:
+        rows = [_row(line, f"{path}:{n}") for n, line in enumerate(handle, 1) if line.strip()]
+    if not rows:
+        raise ValueError(f"{path}: nenhuma amostra")
+    return rows
+
+
+def _collection_bytes(measured, name):
+    """(deep_bytes, bytes_per_entry); `group_members` já está dentro de `groups`."""
+    if name == "group_members":
+        return None, None
+    base = f"collection_bytes.{name}."
+    sizes = _objeto(measured, name, "collection_bytes.")
+    per_entry = exige_campo(sizes, "bytes_per_entry", base)
+    if per_entry is not None:  # coleção vazia no fim da sessão
+        exige_numero(per_entry, f"{base}bytes_per_entry")
+    return _contagem(sizes, "deep_bytes", base), per_entry
+
+
+def _summary(directory):
+    """Só os campos que o relatório usa, conferidos; a recusa diz o arquivo e o campo."""
+    path = directory / SUMMARY_FILE
+    data = exige_objeto(carrega_json(path.read_text(encoding="utf-8"), path), str(path))
+    with com_origem(path):
+        budgets = _objeto(data, "budgets")
+        measured = _objeto(data, "collection_bytes")
+        counts = _objeto(_objeto(data, "last_snapshot"), "counts", "last_snapshot.")
+        archive = _objeto(data, "terminal_archive")
+        return {
+            "seed": exige_inteiro(exige_campo(data, "seed"), "seed"),
+            "revision": exige_texto(exige_campo(data, "revision"), "revision"),
+            "dirty": exige_booleano(exige_campo(data, "dirty"), "dirty"),
+            "appearance": exige_booleano(data.get("appearance", False), "appearance"),
+            "input_frames": _contagem(_objeto(data, "frames"), "received", "frames."),
+            "events_total": _contagem(counts, "events_total", "last_snapshot.counts."),
+            "appearance_samples": _contagem(counts, "appearance_samples", "last_snapshot.counts."),
+            "archive_enabled": exige_booleano(
+                exige_campo(archive, "enabled", "terminal_archive."), "terminal_archive.enabled"
+            ),
+            "budgets": {name: _contagem(budgets, name, "budgets.") for name in COLLECTIONS},
+            "bytes": {name: _collection_bytes(measured, name) for name in COLLECTIONS},
+        }
 
 
 def _slope_per_1000(frames, values):
@@ -52,34 +126,32 @@ def _slope_per_1000(frames, values):
 
 def case_table(directory):
     """Linha por coleção de um run: final, crescimento por 1000 quadros, bytes por entrada."""
-    summary = json.loads((directory / SUMMARY_FILE).read_text(encoding="utf-8"))
+    summary = _summary(directory)
     rows = _rows(directory)
     frames = np.array([r["input_frames"] for r in rows], dtype=float)
     half = frames >= frames[-1] / 2
     budgets = summary["budgets"]
-    measured = summary["collection_bytes"]
     table = {}
     for name in COLLECTIONS:
         values = np.array([r["counts"][name] for r in rows], dtype=float)
-        sizes = measured.get(name) or measured["groups"]
+        deep_bytes, bytes_per_entry = summary["bytes"][name]
         table[name] = {
             "final": int(values[-1]),
             "budget": budgets[name],
             "within_budget": bool(values[-1] <= budgets[name]),
             "growth_per_1000_frames": _slope_per_1000(frames, values),
             "growth_per_1000_frames_second_half": _slope_per_1000(frames[half], values[half]),
-            "deep_bytes": None if name == "group_members" else sizes["deep_bytes"],
-            "bytes_per_entry": None if name == "group_members" else sizes["bytes_per_entry"],
+            "deep_bytes": deep_bytes,
+            "bytes_per_entry": bytes_per_entry,
             "bytes_note": "dentro de groups" if name == "group_members" else None,
         }
-    last = summary["last_snapshot"]
     return {
         "summary_file": str(directory / SUMMARY_FILE),
-        "input_frames": summary["frames"]["received"],
-        "events_total": last["counts"]["events_total"],
-        "appearance_samples_final": last["counts"]["appearance_samples"],
-        "archive_terminal_enabled": summary["terminal_archive"]["enabled"],
-        "appearance": summary.get("appearance", False),
+        "input_frames": summary["input_frames"],
+        "events_total": summary["events_total"],
+        "appearance_samples_final": summary["appearance_samples"],
+        "archive_terminal_enabled": summary["archive_enabled"],
+        "appearance": summary["appearance"],
         "revision": summary["revision"],
         "dirty": summary["dirty"],
         "collections": table,
@@ -88,7 +160,7 @@ def case_table(directory):
 
 def build_report(directories, *, command, generated_utc):
     cases = {name: case_table(Path(directories[name])) for name in CASES}
-    first = json.loads((Path(directories[CASES[0]]) / SUMMARY_FILE).read_text(encoding="utf-8"))
+    first = _summary(Path(directories[CASES[0]]))
     return {
         "schema_version": 1,
         "mode": "synthetic_cpu",
@@ -135,11 +207,14 @@ def main():
         parser.error("output deve ser um .json diretamente em validation/")
     if output.exists():
         parser.error("output já existe; resultados anteriores são preservados")
-    report = build_report(
-        {name: getattr(args, name) for name in CASES},
-        command=args.command,
-        generated_utc=datetime.now(UTC).isoformat(),
-    )
+    try:
+        report = build_report(
+            {name: getattr(args, name) for name in CASES},
+            command=args.command,
+            generated_utc=datetime.now(UTC).isoformat(),
+        )
+    except (ValueError, OSError) as erro:
+        raise SystemExit(f"Relatório recusado: {erro}") from None
     output.write_text(
         json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8"
     )
