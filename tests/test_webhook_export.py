@@ -530,10 +530,11 @@ def test_cursor_que_nao_abre_diz_o_arquivo(tmp_path):
     with pytest.raises(WebhookConfigError) as erro:
         load_cursor(cursor, "sessao")
 
-    prefixo = f"cursor recusado: {cursor}: "
-    assert str(erro.value).startswith(prefixo)
-    motivo = str(erro.value).removeprefix(prefixo)
-    assert motivo and "Error" not in motivo and str(cursor) not in motivo
+    # O texto do `strerror` é da plataforma; o que se fixa é que a recusa traz só ele.
+    with pytest.raises(OSError) as original:
+        cursor.read_bytes()
+    assert original.value.strerror
+    assert str(erro.value) == f"cursor recusado: {cursor}: {original.value.strerror}"
 
 
 CURSOR = {"version": 1, "session_id": "sessao", "part": 0, "offset": 0, "next_sequence": 0}
@@ -543,7 +544,8 @@ CURSOR = {"version": 1, "session_id": "sessao", "part": 0, "offset": 0, "next_se
     ("conteudo", "motivo"),
     [
         (b"{nao json", "Expecting property name enclosed in double quotes: line 1 column 2"),
-        (b"\n\xff\xfe", "cursor.json:2: não é UTF-8"),
+        (b"\r\n\xff\xfe", "linha 2: não é UTF-8"),
+        (b"{\r\rnao json", "Expecting property name enclosed in double quotes: line 3 column 1"),
         (b" " * (MAX_CURSOR_BYTES + 1), "maior que 4096 bytes"),
         ([], "campos diferentes dos esperados"),
         (CURSOR | {"version": 2}, "versão não suportada"),

@@ -271,7 +271,7 @@ def load_cursor(path: Path | str, session_id: str) -> JournalCursor:
         raw = path.read_bytes()
         if len(raw) > MAX_CURSOR_BYTES:
             raise ValueError(f"maior que {MAX_CURSOR_BYTES} bytes")
-        data = carrega_json(decodifica(raw, path.name), None)
+        data = carrega_json(decodifica(raw, None), None)
         if not isinstance(data, dict) or data.keys() != {
             "version",
             "session_id",
