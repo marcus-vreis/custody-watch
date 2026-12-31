@@ -89,6 +89,57 @@ def test_arquivo_da_gravacao_que_nao_e_utf8_diz_o_arquivo(tmp_path, chave):
     _recusa(lambda: load_recording(manifesto), caminho)
 
 
+def test_calibracao_da_gravacao_que_nao_e_utf8_diz_o_arquivo(tmp_path):
+    manifesto = make_recording(tmp_path.resolve())
+    dados = json.loads(manifesto.read_text(encoding="utf-8"))
+    caminho = manifesto.parent / "calibration.json"
+    caminho.write_bytes(LATIN1)
+    dados["geometry"] = {"kind": "calibration", "file": reference(caminho)}
+    write_json(manifesto, dados)
+
+    _recusa(lambda: load_recording(manifesto), caminho)
+
+
+@pytest.mark.parametrize("fim", [b"\n", b"\r\n", b"\r"], ids=["lf", "crlf", "cr"])
+def test_linha_do_que_nao_e_utf8_e_a_mesma_da_recusa_de_conteudo(tmp_path, fim):
+    """O modo texto termina linha em LF, CRLF e CR; a contagem do byte inválido segue a dele."""
+    caminho = tmp_path / "eventos.jsonl"
+
+    caminho.write_bytes(fim * 2 + b"lixo" + fim)
+    with pytest.raises(ValueError) as conteudo:
+        EventLog.from_jsonl(caminho)
+    assert str(conteudo.value).startswith(f"{caminho}:3: ")
+
+    caminho.write_bytes(fim * 2 + b"\xe9" + fim)
+    _recusa(lambda: EventLog.from_jsonl(caminho), caminho, linha=3)
+
+
+def test_prefixo_nvidia_cortado_no_meio_de_um_caractere_e_lido(tmp_path):
+    inteiro = '{"0": [], "1": [{"nota": "saída"}], "2": [{"nota": "€'.encode()
+    caminho = tmp_path / "ground_truth.prefix.json.part"
+
+    for corte in (0, 1, 2):  # "€" ocupa três bytes
+        caminho.write_bytes(inteiro[: len(inteiro) - corte])
+        assert read_nvidia_prefix(caminho, [0, 1]) == {"0": [], "1": [{"nota": "saída"}]}
+        with pytest.raises(ValueError, match="incompleto"):
+            read_nvidia_prefix(caminho, [0, 2])
+
+
+def test_prefixo_nvidia_com_byte_invalido_antes_do_corte_continua_recusado(tmp_path):
+    caminho = tmp_path / "ground_truth.prefix.json.part"
+    caminho.write_bytes(b'{"0": [],\n"1": ["\xe9"], "2": ["\xe2\x82')
+
+    _recusa(lambda: read_nvidia_prefix(caminho, [0]), caminho)
+
+
+def test_arquivo_inteiro_cortado_no_meio_de_um_caractere_continua_recusado(tmp_path):
+    """Só o prefixo é cortado por natureza; nos demais leitores o corte é arquivo estragado."""
+    caminho = tmp_path / "config.json"
+    caminho.write_bytes(b"{}\n\xe2\x82")
+
+    _recusa(lambda: load_config(caminho), caminho)
+
+
 def test_predicao_diz_a_linha_mesmo_longe_do_inicio_do_arquivo(tmp_path):
     """A leitura é por blocos: a posição que o decodificador informa é a do bloco."""
     manifesto = make_recording(tmp_path.resolve())

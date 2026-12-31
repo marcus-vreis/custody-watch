@@ -21,7 +21,9 @@ from typing import Any
 
 
 def _nao_utf8(origem: Path | str, erro: UnicodeDecodeError) -> ValueError:
-    linha = erro.object.count(b"\n", 0, erro.start) + 1
+    """Conta linha como o modo texto, que os leitores usam: termina em LF, CRLF ou CR."""
+    antes = erro.object[: erro.start]
+    linha = antes.count(b"\n") + antes.count(b"\r") - antes.count(b"\r\n") + 1
     return ValueError(f"{origem}:{linha}: não é UTF-8")
 
 
@@ -33,10 +35,13 @@ def decodifica(dados: bytes, origem: Path | str) -> str:
         raise _nao_utf8(origem, erro) from None
 
 
-def le_texto(caminho: Path | str) -> str:
+def le_texto(caminho: Path | str, *, cortado: bool = False) -> str:
+    """`cortado` é para prefixo de arquivo: descarta o caractere que o corte deixou incompleto."""
     try:
         return Path(caminho).read_text(encoding="utf-8")
     except UnicodeDecodeError as erro:
+        if cortado and erro.reason == "unexpected end of data":
+            return erro.object[: erro.start].decode("utf-8")
         raise _nao_utf8(caminho, erro) from None
 
 

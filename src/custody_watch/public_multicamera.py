@@ -135,7 +135,7 @@ def _read_entry(text: str, position: int, decoder: json.JSONDecoder, seen: set):
 
 def read_nvidia_prefix(path: Path, frame_ids: list[int]) -> dict:
     """Extrai somente frames completos de um prefixo; não verifica o JSON integral."""
-    text = le_texto(path)
+    text = le_texto(path, cortado=True)
     decoder = json.JSONDecoder()
     position = len(text) - len(text.lstrip())
     if position >= len(text) or text[position] != "{":
