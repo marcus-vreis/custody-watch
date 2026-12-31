@@ -20,19 +20,25 @@ from pathlib import Path
 from typing import Any
 
 
-def _nao_utf8(origem: Path | str, erro: UnicodeDecodeError) -> ValueError:
-    """Conta linha como o modo texto, que os leitores usam: termina em LF, CRLF ou CR."""
+def _nao_utf8(origem: Path | str | None, erro: UnicodeDecodeError) -> ValueError:
+    """Conta linha como o modo texto e `decodifica`: termina em LF, CRLF ou CR."""
     antes = erro.object[: erro.start]
     linha = antes.count(b"\n") + antes.count(b"\r") - antes.count(b"\r\n") + 1
-    return ValueError(f"{origem}:{linha}: não é UTF-8")
+    lugar = f"linha {linha}" if origem is None else f"{origem}:{linha}"
+    return ValueError(f"{lugar}: não é UTF-8")
 
 
-def decodifica(dados: bytes, origem: Path | str) -> str:
-    """Para quem precisa dos bytes do arquivo, como os leitores que calculam o hash dele."""
+def decodifica(dados: bytes, origem: Path | str | None) -> str:
+    """Para quem precisa dos bytes do arquivo, como os leitores que calculam o hash dele.
+
+    Traduz CRLF e CR para LF, como `le_texto`: `json.loads` só conta LF, e a linha do erro de
+    JSON tem de ser a mesma nos dois caminhos. `origem` nula é como em `carrega_json`.
+    """
     try:
-        return dados.decode("utf-8")
+        texto = dados.decode("utf-8")
     except UnicodeDecodeError as erro:
         raise _nao_utf8(origem, erro) from None
+    return texto.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def le_texto(caminho: Path | str, *, cortado: bool = False) -> str:
@@ -59,7 +65,8 @@ def linhas_de_texto(caminho: Path | str) -> Iterator[tuple[int, str]]:
 def carrega_json(texto: str, origem: Path | str | None, **opcoes: Any) -> Any:
     """`json.loads` que recusa com `ValueError`; `origem` abre a mensagem.
 
-    JSON malformado continua `JSONDecodeError`, com o mesmo `doc` e a mesma posição.
+    JSON malformado continua `JSONDecodeError`, com o mesmo `doc` e a mesma posição. A recusa
+    dos ganchos de `opcoes` e a do inteiro acima do limite de dígitos do Python também a levam.
     `origem` nula é para quem já põe a origem na frente da recusa.
     """
     prefixo = "" if origem is None else f"{origem}: "
@@ -69,6 +76,8 @@ def carrega_json(texto: str, origem: Path | str | None, **opcoes: Any) -> Any:
         raise json.JSONDecodeError(f"{prefixo}{erro.msg}", erro.doc, erro.pos) from None
     except RecursionError:
         raise ValueError(f"{prefixo}JSON aninhado demais") from None
+    except ValueError as erro:
+        raise ValueError(f"{prefixo}{erro}") from None
 
 
 @contextmanager

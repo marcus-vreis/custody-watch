@@ -114,6 +114,25 @@ def test_linha_do_que_nao_e_utf8_e_a_mesma_da_recusa_de_conteudo(tmp_path, fim):
     _recusa(lambda: EventLog.from_jsonl(caminho), caminho, linha=3)
 
 
+@pytest.mark.parametrize("fim", [b"\n", b"\r\n", b"\r"], ids=["lf", "crlf", "cr"])
+@pytest.mark.parametrize(
+    "carrega",
+    [load_camera_registry, lambda caminho: load_ground_contacts(caminho, None), load_config],
+    ids=["cadastro", "contatos", "config"],
+)
+def test_linha_do_json_malformado_e_a_do_que_nao_e_utf8(tmp_path, carrega, fim):
+    """Vale igual para quem lê os bytes, por causa do hash, e para quem lê o texto."""
+    caminho = tmp_path.resolve() / "entrada.json"
+
+    caminho.write_bytes(b"{" + fim * 2 + b"lixo}")
+    with pytest.raises(json.JSONDecodeError) as malformado:
+        carrega(caminho)
+    assert malformado.value.lineno == 3
+
+    caminho.write_bytes(b"{" + fim * 2 + b"\xe9}")
+    _recusa(lambda: carrega(caminho), caminho, linha=3)
+
+
 def test_prefixo_nvidia_cortado_no_meio_de_um_caractere_e_lido(tmp_path):
     inteiro = '{"0": [], "1": [{"nota": "saída"}], "2": [{"nota": "€'.encode()
     caminho = tmp_path / "ground_truth.prefix.json.part"

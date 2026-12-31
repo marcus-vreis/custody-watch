@@ -173,7 +173,8 @@ class EventLog:
     @classmethod
     def from_jsonl(cls, path: Path | str) -> EventLog:
         events = []
-        # Só LF separa: `splitlines` também corta em U+0085, U+2028 e U+2029, que o JSON não escapa.
+        # `le_texto` já trouxe CRLF e CR como LF, e só ele separa aqui: `splitlines` também corta
+        # em U+0085, U+2028 e U+2029, que o JSON não escapa.
         for number, line in enumerate(le_texto(path).split("\n"), 1):
             if not line.strip():
                 continue

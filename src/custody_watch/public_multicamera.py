@@ -136,6 +136,11 @@ def _read_entry(text: str, position: int, decoder: json.JSONDecoder, seen: set):
 def read_nvidia_prefix(path: Path, frame_ids: list[int]) -> dict:
     """Extrai somente frames completos de um prefixo; não verifica o JSON integral."""
     text = le_texto(path, cortado=True)
+    with com_origem(path):
+        return _prefix_frames(text, frame_ids)
+
+
+def _prefix_frames(text: str, frame_ids: list[int]) -> dict:
     decoder = json.JSONDecoder()
     position = len(text) - len(text.lstrip())
     if position >= len(text) or text[position] != "{":
@@ -155,7 +160,7 @@ def read_nvidia_prefix(path: Path, frame_ids: list[int]) -> dict:
     except json.JSONDecodeError:
         pass
     except RecursionError:
-        raise ValueError(f"{path}: JSON aninhado demais") from None
+        raise ValueError("JSON aninhado demais") from None
     raise ValueError("prefixo GT incompleto para os frames solicitados")
 
 

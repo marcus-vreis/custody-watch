@@ -27,9 +27,13 @@ def _load_error(path) -> ValueError:
     return info.value
 
 
+def _origin(root, name="manifest.json") -> str:
+    """O arquivo que abre a recusa de conteúdo."""
+    return str(root.resolve() / name)
+
+
 def _predictions(root) -> str:
-    """A origem que abre a recusa de conteúdo: o arquivo de predições, não o manifesto."""
-    return f"{root.resolve() / 'predictions.jsonl'}: predictions"
+    return f"{_origin(root, 'predictions.jsonl')}: predictions"
 
 
 def _rows(root):
@@ -417,7 +421,9 @@ PROVENANCE_ERROR = "predictions.provenance incompatível: ground_truth exige mod
     ],
 )
 def test_manifesto_mensagem_exata(tmp_path, change, message):
-    assert str(_manifest_error(tmp_path, change)) == message
+    error = _manifest_error(tmp_path, change)
+
+    assert str(error) == f"{_origin(tmp_path)}: {message}"
 
 
 @pytest.mark.parametrize(
@@ -432,7 +438,7 @@ def test_manifesto_texto_cru(tmp_path, text, message):
     path = make_recording(tmp_path)
     path.write_text(text, encoding="utf-8")
 
-    assert str(_load_error(path)) == message
+    assert str(_load_error(path)) == f"{path.resolve()}: {message}"
 
 
 def test_manifesto_json_malformado_propaga_decode_error(tmp_path):
@@ -442,7 +448,8 @@ def test_manifesto_json_malformado_propaga_decode_error(tmp_path):
     assert isinstance(_load_error(path), json.JSONDecodeError)
 
 
-# Cada etapa tem um defeito; o primeiro diagnóstico é o da etapa mais cedo.
+# Cada etapa tem um defeito; o primeiro diagnóstico é o da etapa mais cedo. `<arquivo>` marca
+# a recusa de um arquivo referenciado; sem ele, a origem é o próprio manifesto.
 MANIFEST_ORDER = [
     (_set("schema_version", 2), "manifest.schema_version: versão não suportada 2"),
     (_set("sequence_id", ""), "sequence_id: esperado texto não vazio"),
@@ -479,9 +486,9 @@ MANIFEST_ORDER = [
     (_set("evaluation", "target_rfa", -1), "evaluation.target_rfa: esperado número finito >= 0.0"),
     (_set("geometry", "limitation", ""), "geometry.limitation: esperado texto não vazio"),
     (_set("geometry", "metres_per_pixel", 0), "escala: esperado número finito > 0.0"),
-    (_bad_config, "JSON: chave duplicada 'a'"),
-    (_bad_annotations, "annotations.session diverge de sequence_id"),
-    (_bad_frames, "<predictions> linha 2: status: esperado observed ou missing"),
+    (_bad_config, "<config.json>: JSON: chave duplicada 'a'"),
+    (_bad_annotations, "<annotations.json>: annotations.session diverge de sequence_id"),
+    (_bad_frames, "<predictions.jsonl>: predictions linha 2: status: esperado observed ou missing"),
 ]
 
 
@@ -491,8 +498,11 @@ def test_ordem_das_validacoes_do_manifesto(tmp_path, start):
     # e o hash inválido de uma etapa anterior precisa prevalecer sobre ela.
     changes = [change for change, _ in reversed(MANIFEST_ORDER[start:])]
 
-    message = MANIFEST_ORDER[start][1].replace("<predictions>", _predictions(tmp_path))
-    assert str(_manifest_error(tmp_path, *changes)) == message
+    message = MANIFEST_ORDER[start][1]
+    if not message.startswith("<"):
+        message = f"<manifest.json>: {message}"
+    name, rest = message[1:].split(">", 1)
+    assert str(_manifest_error(tmp_path, *changes)) == f"{_origin(tmp_path, name)}{rest}"
 
 
 def test_ordem_dentro_da_referencia(tmp_path):
@@ -502,8 +512,9 @@ def test_ordem_dentro_da_referencia(tmp_path):
         (_set("config", "path", ""), "config.path: esperado texto não vazio"),
     ]
     for start in range(len(steps)):
-        error = _manifest_error(tmp_path / str(start), *(c for c, _ in steps[start:]))
-        assert str(error) == steps[start][1]
+        root = tmp_path / str(start)
+        error = _manifest_error(root, *(c for c, _ in steps[start:]))
+        assert str(error) == f"{_origin(root)}: {steps[start][1]}"
 
 
 # Contrato do #177 (mudou de propósito; substitui os testes que travavam o comportamento
@@ -531,7 +542,7 @@ def test_ordem_dentro_da_referencia(tmp_path):
 def test_referencia_fora_do_manifesto_recusada_em_qualquer_plataforma(tmp_path, value, message):
     error = _manifest_error(tmp_path, _set("predictions", "path", value))
 
-    assert str(error) == f"predictions: {message}"
+    assert str(error) == f"{_origin(tmp_path)}: predictions: {message}"
 
 
 def test_referencia_que_sobe_para_arquivo_existente_e_recusada(tmp_path):
@@ -542,7 +553,7 @@ def test_referencia_que_sobe_para_arquivo_existente_e_recusada(tmp_path):
     manifest["config"]["path"] = "../config.json"
     write_json(path, manifest)
 
-    assert str(_load_error(path)) == "config: path fora do diretório do manifesto"
+    assert str(_load_error(path)) == f"{_origin(root)}: config: path fora do diretório do manifesto"
 
 
 def test_referencia_com_subida_que_continua_dentro_e_aceita(tmp_path):
@@ -559,13 +570,13 @@ def test_tamanho_diverge_antes_do_hash(tmp_path):
     path = make_recording(tmp_path)
     (tmp_path / "config.json").write_text("{}\n\n", encoding="utf-8", newline="\n")
 
-    assert str(_load_error(path)) == "config: tamanho diverge do manifesto"
+    assert str(_load_error(path)) == f"{_origin(tmp_path)}: config: tamanho diverge do manifesto"
 
 
 def test_geometria_antes_do_config(tmp_path):
     error = _manifest_error(tmp_path, _set("geometry", "kind", "x"), _bad_config)
 
-    assert str(error) == GEOMETRY_KIND_ERROR
+    assert str(error) == f"{_origin(tmp_path)}: {GEOMETRY_KIND_ERROR}"
 
 
 def test_calibracao_invalida_antes_do_config(tmp_path):
@@ -577,7 +588,67 @@ def test_calibracao_invalida_antes_do_config(tmp_path):
 
     error = _manifest_error(tmp_path, geometry, _bad_config)
 
-    assert str(error) == "calibration.correspondences: esperada lista"
+    assert str(error) == f"{calibration.resolve()}: calibration.correspondences: esperada lista"
+
+
+@pytest.mark.parametrize(
+    "correspondences,message",
+    [
+        ([{"pixel": [0, 0]}], "calibration.correspondence: campos ausentes ['world']"),
+        ([{"pixel": [0], "world": [0, 0]}], "calibration.pixel: esperado par de coordenadas"),
+        ([{"pixel": [0, 0], "world": [0, "0"]}], "calibration.world: esperado número finito"),
+        (
+            [{"pixel": [i, i], "world": [0, 0]} for i in range(4)],
+            "cv2.findHomography falhou",
+        ),
+    ],
+    ids=["campo", "par", "numero", "homografia"],
+)
+def test_calibracao_recusada_diz_o_arquivo_uma_vez(tmp_path, correspondences, message):
+    calibration = tmp_path / "calibration.json"
+
+    def geometry(root, manifest):
+        write_json(calibration, {"camera": "c", "note": "n", "correspondences": correspondences})
+        manifest["geometry"] = {"kind": "calibration", "file": reference(calibration)}
+
+    error = str(_manifest_error(tmp_path, geometry))
+
+    assert error.startswith(f"{calibration.resolve()}: {message}")
+    assert error.count("calibration.json") == 1
+
+
+@pytest.mark.parametrize(
+    "document,message",
+    [
+        ({"events": []}, "annotations: campos ausentes ['session']; desconhecidos []"),
+        ({"events": {}}, "annotations.events: esperada lista"),
+        ({"events": [{"kind": "x", "t": 0}]}, "'x' is not a valid EventKind"),
+        (
+            {"events": [{"kind": "bag_unattended", "t": 1e9}]},
+            "anotação.t fora do intervalo da mídia",
+        ),
+        (
+            {"events": [{"kind": "bag_unattended", "t": 0, "bag": -1}]},
+            "anotação.bag: esperado inteiro não negativo",
+        ),
+        (
+            {"events": [{"kind": "bag_unattended", "t": 0, "note": 1}]},
+            "events[0].note: esperado texto",
+        ),
+    ],
+    ids=["sessao", "eventos", "tipo", "tempo", "bagagem", "leitor-legado"],
+)
+def test_anotacao_recusada_diz_o_arquivo_uma_vez(tmp_path, document, message):
+    def annotations(root, manifest):
+        session = (
+            {} if message.startswith("annotations: ") else {"session": manifest["sequence_id"]}
+        )
+        text = json.dumps(session | document)
+        _rewrite_referenced(root, manifest, "annotations", "annotations.json", text)
+
+    error = _manifest_error(tmp_path, annotations)
+
+    assert str(error) == f"{_origin(tmp_path, 'annotations.json')}: {message}"
 
 
 @pytest.mark.parametrize(
@@ -591,7 +662,9 @@ def test_config_recusado_pelo_json_estrito(tmp_path, text, message):
     def change(root, manifest):
         _rewrite_referenced(root, manifest, "config", "config.json", text)
 
-    assert str(_manifest_error(tmp_path, change)) == message
+    error = _manifest_error(tmp_path, change)
+
+    assert str(error) == f"{_origin(tmp_path, 'config.json')}: {message}"
 
 
 @pytest.mark.parametrize(
@@ -636,7 +709,7 @@ def test_oracle_separado_por_procedencia(tmp_path, mode, kind, provenance, accep
     if accepted:
         assert load_recording(path).manifest["mode"] == mode
     else:
-        assert str(_load_error(path)) == PROVENANCE_ERROR
+        assert str(_load_error(path)) == f"{_origin(tmp_path)}: {PROVENANCE_ERROR}"
 
 
 def test_sucesso_preserva_tipos_e_identidade(tmp_path):
