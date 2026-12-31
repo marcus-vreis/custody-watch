@@ -12,6 +12,7 @@ from custody_watch.event_journal import JournalWriter
 from custody_watch.events import Event, EventKind
 from custody_watch.webhook_export import (
     EVENT_ID_HEADER,
+    MAX_CURSOR_BYTES,
     SECRET_ENV,
     SIGNATURE_HEADER,
     TIMESTAMP_HEADER,
@@ -505,6 +506,31 @@ def test_cursor_corrompido_ou_de_outra_sessao_e_recusado(tmp_path):
     with pytest.raises(WebhookConfigError):
         load_cursor(cursor, "sessao")
     assert load_cursor(tmp_path / "ausente.json", "sessao").next_sequence == 0
+
+
+@pytest.mark.parametrize(
+    "conteudo",
+    [b"{nao json", b"[]", b"\xff\xfe", b"[" * MAX_CURSOR_BYTES, b" " * (MAX_CURSOR_BYTES + 1)],
+    ids=["malformado", "forma", "nao-utf8", "aninhado", "grande"],
+)
+def test_cursor_recusado_diz_o_arquivo(tmp_path, conteudo):
+    cursor = tmp_path / "cursor.json"
+    cursor.write_bytes(conteudo)
+
+    with pytest.raises(WebhookConfigError) as erro:
+        load_cursor(cursor, "sessao")
+
+    assert str(erro.value).startswith(f"cursor recusado: {cursor}: ")
+
+
+def test_cursor_que_nao_abre_diz_o_arquivo(tmp_path):
+    cursor = tmp_path / "cursor.json"
+    cursor.mkdir()
+
+    with pytest.raises(WebhookConfigError) as erro:
+        load_cursor(cursor, "sessao")
+
+    assert str(erro.value).startswith(f"cursor recusado: {cursor}: ")
 
 
 @pytest.mark.parametrize("nome", ["000009.jsonl", "sem-pasta/cursor.json"])

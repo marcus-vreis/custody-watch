@@ -288,7 +288,7 @@ def load_cursor(path: Path | str, session_id: str) -> JournalCursor:
         if data["offset"] > _MAX_OFFSET:
             raise ValueError("offset do cursor")
     except (OSError, ValueError) as error:
-        raise WebhookConfigError(f"cursor recusado: {type(error).__name__}") from None
+        raise WebhookConfigError(f"cursor recusado: {path}: {type(error).__name__}") from None
     return JournalCursor(session_id, *numbers)
 
 
