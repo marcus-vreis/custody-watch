@@ -544,7 +544,6 @@ CURSOR = {"version": 1, "session_id": "sessao", "part": 0, "offset": 0, "next_se
     [
         (b"{nao json", "Expecting property name enclosed in double quotes: line 1 column 2"),
         (b"\n\xff\xfe", "cursor.json:2: não é UTF-8"),
-        (b"[" * MAX_CURSOR_BYTES, "JSON aninhado demais"),
         (b" " * (MAX_CURSOR_BYTES + 1), "maior que 4096 bytes"),
         ([], "campos diferentes dos esperados"),
         (CURSOR | {"version": 2}, "versão não suportada"),
@@ -567,6 +566,22 @@ def test_cursor_recusado_diz_o_motivo(tmp_path, conteudo, motivo):
         load_cursor(cursor, "sessao")
 
     assert str(erro.value).startswith(f"cursor recusado: {cursor}: {motivo}")
+
+
+def test_cursor_aninhado_demais_diz_o_motivo(tmp_path, monkeypatch):
+    """Provocado: o teto do arquivo, 4096 níveis, estoura a recursão do `json` só no Windows."""
+
+    def estoura(*_args, **_opcoes):
+        raise RecursionError
+
+    cursor = tmp_path / "cursor.json"
+    cursor.write_bytes(b"[" * MAX_CURSOR_BYTES)
+    monkeypatch.setattr(json, "loads", estoura)
+
+    with pytest.raises(WebhookConfigError) as erro:
+        load_cursor(cursor, "sessao")
+
+    assert str(erro.value) == f"cursor recusado: {cursor}: JSON aninhado demais"
 
 
 @pytest.mark.parametrize(
