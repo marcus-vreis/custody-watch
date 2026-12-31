@@ -530,7 +530,66 @@ def test_cursor_que_nao_abre_diz_o_arquivo(tmp_path):
     with pytest.raises(WebhookConfigError) as erro:
         load_cursor(cursor, "sessao")
 
-    assert str(erro.value).startswith(f"cursor recusado: {cursor}: ")
+    prefixo = f"cursor recusado: {cursor}: "
+    assert str(erro.value).startswith(prefixo)
+    motivo = str(erro.value).removeprefix(prefixo)
+    assert motivo and "Error" not in motivo and str(cursor) not in motivo
+
+
+CURSOR = {"version": 1, "session_id": "sessao", "part": 0, "offset": 0, "next_sequence": 0}
+
+
+@pytest.mark.parametrize(
+    ("conteudo", "motivo"),
+    [
+        (b"{nao json", "Expecting property name enclosed in double quotes: line 1 column 2"),
+        (b"\n\xff\xfe", "cursor.json:2: não é UTF-8"),
+        (b"[" * MAX_CURSOR_BYTES, "JSON aninhado demais"),
+        (b" " * (MAX_CURSOR_BYTES + 1), "maior que 4096 bytes"),
+        ([], "campos diferentes dos esperados"),
+        (CURSOR | {"version": 2}, "versão não suportada"),
+        (CURSOR | {"version": True}, "versão não suportada"),
+        (CURSOR | {"session_id": "outra"}, "é de outra sessão"),
+        (CURSOR | {"part": 1_000_000}, "part inválido"),
+        (CURSOR | {"offset": -1}, "offset inválido"),
+        (CURSOR | {"offset": 2**63}, "offset inválido"),
+        (CURSOR | {"next_sequence": "0"}, "next_sequence inválido"),
+    ],
+    ids=lambda valor: valor if isinstance(valor, str) else "",
+)
+def test_cursor_recusado_diz_o_motivo(tmp_path, conteudo, motivo):
+    cursor = tmp_path / "cursor.json"
+    cursor.write_bytes(
+        conteudo if isinstance(conteudo, bytes) else json.dumps(conteudo).encode("utf-8")
+    )
+
+    with pytest.raises(WebhookConfigError) as erro:
+        load_cursor(cursor, "sessao")
+
+    assert str(erro.value).startswith(f"cursor recusado: {cursor}: {motivo}")
+
+
+@pytest.mark.parametrize(
+    "conteudo",
+    [
+        '{"kind": "bag_unattended", "evidence": {"nota": "SIGILO"}}',
+        '{"evidence": "SIGILO", SIGILO}',
+        '{"evidence": "SIGILO',
+        json.dumps(CURSOR | {"session_id": "SIGILO"}),
+        json.dumps(CURSOR | {"version": "SIGILO"}),
+        json.dumps(CURSOR | {"offset": "SIGILO"}),
+    ],
+    ids=["evento", "malformado", "cortado", "sessao", "versao", "offset"],
+)
+def test_recusa_do_cursor_nao_repete_o_conteudo_do_arquivo(tmp_path, conteudo):
+    """`--cursor` apontado por engano para um registro não pode pôr o evento no stderr."""
+    cursor = tmp_path / "cursor.json"
+    cursor.write_text(conteudo, encoding="utf-8")
+
+    with pytest.raises(WebhookConfigError) as erro:
+        load_cursor(cursor, "sessao")
+
+    assert "SIGILO" not in str(erro.value)
 
 
 @pytest.mark.parametrize("nome", ["000009.jsonl", "sem-pasta/cursor.json"])
