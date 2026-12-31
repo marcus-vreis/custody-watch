@@ -27,6 +27,11 @@ def _load_error(path) -> ValueError:
     return info.value
 
 
+def _predictions(root) -> str:
+    """A origem que abre a recusa de conteúdo: o arquivo de predições, não o manifesto."""
+    return f"{root.resolve() / 'predictions.jsonl'}: predictions"
+
+
 def _rows(root):
     lines = (root / "predictions.jsonl").read_text(encoding="utf-8").splitlines()
     return [json.loads(line) for line in lines]
@@ -476,7 +481,7 @@ MANIFEST_ORDER = [
     (_set("geometry", "metres_per_pixel", 0), "escala: esperado número finito > 0.0"),
     (_bad_config, "JSON: chave duplicada 'a'"),
     (_bad_annotations, "annotations.session diverge de sequence_id"),
-    (_bad_frames, "predictions linha 2: status: esperado observed ou missing"),
+    (_bad_frames, "<predictions> linha 2: status: esperado observed ou missing"),
 ]
 
 
@@ -486,7 +491,8 @@ def test_ordem_das_validacoes_do_manifesto(tmp_path, start):
     # e o hash inválido de uma etapa anterior precisa prevalecer sobre ela.
     changes = [change for change, _ in reversed(MANIFEST_ORDER[start:])]
 
-    assert str(_manifest_error(tmp_path, *changes)) == MANIFEST_ORDER[start][1]
+    message = MANIFEST_ORDER[start][1].replace("<predictions>", _predictions(tmp_path))
+    assert str(_manifest_error(tmp_path, *changes)) == message
 
 
 def test_ordem_dentro_da_referencia(tmp_path):
@@ -850,7 +856,7 @@ def _det(index, **fields):
 def test_quadro_mensagem_exata_com_linha_e_causa(tmp_path, mutation, line, message):
     error = _frame_error(tmp_path, mutation)
 
-    assert str(error) == f"predictions linha {line}: {message}"
+    assert str(error) == f"{_predictions(tmp_path)} linha {line}: {message}"
     assert type(error) is ValueError
     assert isinstance(error.__cause__, ValueError)
     assert str(error.__cause__) == message
@@ -883,7 +889,7 @@ def test_quadro_texto_cru(tmp_path, line, message):
 
     error = _load_error(path)
 
-    assert str(error) == f"predictions linha 3: {message}"
+    assert str(error) == f"{_predictions(tmp_path)} linha 3: {message}"
     assert str(error.__cause__) == message
 
 
@@ -904,7 +910,7 @@ def test_ordem_das_validacoes_do_quadro(tmp_path, start):
 
     error = _frame_error(tmp_path, mutation)
 
-    assert str(error) == f"predictions linha 2: {ROW_ORDER[start][1]}"
+    assert str(error) == f"{_predictions(tmp_path)} linha 2: {ROW_ORDER[start][1]}"
 
 
 DETECTION_ORDER = [
@@ -924,7 +930,7 @@ def test_ordem_das_validacoes_da_deteccao(tmp_path, start):
 
     error = _frame_error(tmp_path, mutation)
 
-    assert str(error) == f"predictions linha 2: {DETECTION_ORDER[start][1]}"
+    assert str(error) == f"{_predictions(tmp_path)} linha 2: {DETECTION_ORDER[start][1]}"
 
 
 def test_missing_com_deteccao_invalida_acusa_missing_antes_da_deteccao(tmp_path):
@@ -934,7 +940,9 @@ def test_missing_com_deteccao_invalida_acusa_missing_antes_da_deteccao(tmp_path)
 
     error = _frame_error(tmp_path, mutation)
 
-    assert str(error) == "predictions linha 2: missing: frame ausente não pode carregar detecções"
+    assert str(error) == (
+        f"{_predictions(tmp_path)} linha 2: missing: frame ausente não pode carregar detecções"
+    )
 
 
 def test_primeiro_quadro_invalido_interrompe_e_ausente_avanca_a_ordem(tmp_path):
@@ -946,7 +954,8 @@ def test_primeiro_quadro_invalido_interrompe_e_ausente_avanca_a_ordem(tmp_path):
     error = _frame_error(tmp_path, mutation)
 
     assert str(error) == (
-        "predictions linha 3: frame_index: repetido, fora de ordem ou fora da sequência"
+        f"{_predictions(tmp_path)} linha 3: "
+        "frame_index: repetido, fora de ordem ou fora da sequência"
     )
 
 
@@ -956,7 +965,9 @@ def test_ordem_entre_deteccao_e_duplicata(tmp_path):
 
     error = _frame_error(tmp_path, mutation)
 
-    assert str(error) == "predictions linha 2: classe incompatível com o manifesto: 'chair'"
+    assert str(error) == (
+        f"{_predictions(tmp_path)} linha 2: classe incompatível com o manifesto: 'chair'"
+    )
 
 
 def test_timestamp_inteiro_vira_float_e_intervalo_e_fechado(tmp_path):

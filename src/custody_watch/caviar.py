@@ -75,7 +75,11 @@ class AnnotatedBox:
 
 
 def _parse_frames(xml_path: Path) -> list[tuple[int, list[AnnotatedBox]]]:
-    root = ET.parse(xml_path).getroot()
+    try:
+        root = ET.parse(xml_path).getroot()
+    except (ET.ParseError, LookupError, ValueError) as error:
+        # LookupError e ValueError: encoding declarado desconhecido ou multibyte.
+        raise ValueError(f"{xml_path}: XML malformado: {error}") from None
     frames: list[tuple[int, list[AnnotatedBox]]] = []
 
     for frame in root.findall(".//frame"):

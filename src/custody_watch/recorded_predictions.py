@@ -226,7 +226,7 @@ def _frame(
     line: str, clock: dict, classes: list[str], previous: RecordedFrame | None
 ) -> RecordedFrame:
     row = _object(
-        _json(line, None),  # `_frames` já põe a linha na frente
+        _json(line, None),  # `_frames` já põe o arquivo e a linha na frente
         "quadro",
         {
             "schema_version",
@@ -247,7 +247,7 @@ def _frames(path: Path, clock: dict, classes: list[str]) -> tuple[RecordedFrame,
         try:
             result.append(_frame(line, clock, classes, result[-1] if result else None))
         except (ValueError, TypeError) as error:
-            raise ValueError(f"predictions linha {line_number}: {error}") from error
+            raise ValueError(f"{path}: predictions linha {line_number}: {error}") from error
     return tuple(result)
 
 

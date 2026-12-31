@@ -329,6 +329,16 @@ def test_campo_desconhecido_e_rejeitado(tmp_path):
         load_config(caminho)
 
 
+def test_json_malformado_diz_o_arquivo_e_continua_decode_error(tmp_path):
+    caminho = tmp_path / "c.json"
+    caminho.write_text('{"a": ', encoding="utf-8")
+
+    with pytest.raises(json.JSONDecodeError) as erro:
+        load_config(caminho)
+
+    assert str(erro.value) == f"{caminho}: Expecting value: line 1 column 7 (char 6)"
+
+
 def test_arquivo_inexistente_falha_alto(tmp_path):
     with pytest.raises(FileNotFoundError):
         load_config(tmp_path / "nao_existe.json")

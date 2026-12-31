@@ -37,6 +37,31 @@ def clipe(tmp_path):
     return tmp_path
 
 
+@pytest.mark.parametrize(
+    "conteudo",
+    [
+        XML_MINIMO.replace("walker", "saída é").encode("latin-1"),
+        b'<?xml version="1.0" encoding="utf-16"?><dataset/>',
+        b'<?xml version="1.0" encoding="nao-existe"?><dataset/>',
+        b'<?xml version="1.0" encoding="shift_jis"?><dataset/>',
+        b"",
+    ],
+    ids=["latin1", "declara-utf16", "declara-desconhecida", "declara-multibyte", "vazio"],
+)
+def test_xml_ilegivel_e_recusado_com_o_arquivo(clipe, conteudo):
+    """`ParseError` e `LookupError` não são `ValueError`, e nenhum deles diz o arquivo."""
+    caminho = clipe / "LeftBag" / "lb1gt.xml"
+    caminho.write_bytes(conteudo)
+
+    for carrega in (
+        lambda: list(load_clip(clipe, "LeftBag")),
+        lambda: estimate_metres_per_pixel(clipe),
+    ):
+        with pytest.raises(ValueError) as erro:
+            carrega()
+        assert str(erro.value).startswith(f"{caminho}: XML malformado: ")
+
+
 def test_papel_leaving_object_vira_bagagem(clipe):
     frames = dict(load_clip(clipe, "LeftBag"))
     classes = {d.track_id: d.cls for d in frames[1.0]}
