@@ -21,6 +21,8 @@ from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Any
 
+from .json_entrada import le_texto
+
 MIN_JUSTIFICATION_CHARS = 15
 
 
@@ -498,7 +500,7 @@ def load_config(path: Path | str) -> Config:
     """
     path = Path(path)
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(le_texto(path))
     except RecursionError:
         raise ValueError(f"{path}: JSON aninhado demais") from None
 

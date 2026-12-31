@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .camera_registry import CameraRecording, CameraRegistry, finite_number
-from .json_entrada import carrega_json
+from .json_entrada import carrega_json, decodifica
 
 
 def _object(value, label, fields):
@@ -180,7 +180,9 @@ def load_ground_contacts(path: Path | str, registry: CameraRegistry) -> GroundCo
     """Valida hashes e referências sem promover declarações a posições aceitas."""
     raw = Path(path).read_bytes()
     data = _object(
-        carrega_json(raw.decode("utf-8"), path, object_pairs_hook=_pairs, parse_constant=_constant),
+        carrega_json(
+            decodifica(raw, path), path, object_pairs_hook=_pairs, parse_constant=_constant
+        ),
         "ground_contacts",
         {"schema_version", "registry_sha256", "cameras"},
     )

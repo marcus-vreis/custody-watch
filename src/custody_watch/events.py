@@ -31,6 +31,7 @@ from .json_entrada import (
     exige_id,
     exige_numero,
     exige_objeto,
+    le_texto,
 )
 
 
@@ -173,7 +174,7 @@ class EventLog:
     def from_jsonl(cls, path: Path | str) -> EventLog:
         events = []
         # Só LF separa: `splitlines` também corta em U+0085, U+2028 e U+2029, que o JSON não escapa.
-        for number, line in enumerate(Path(path).read_text(encoding="utf-8").split("\n"), 1):
+        for number, line in enumerate(le_texto(path).split("\n"), 1):
             if not line.strip():
                 continue
             origem = f"{path}:{number}"

@@ -24,6 +24,7 @@ from .json_entrada import (
     exige_lista,
     exige_objeto,
     exige_texto,
+    le_texto,
 )
 from .multicamera_media import FrameImages
 from .multicamera_view import ReplayView
@@ -134,7 +135,7 @@ def _read_entry(text: str, position: int, decoder: json.JSONDecoder, seen: set):
 
 def read_nvidia_prefix(path: Path, frame_ids: list[int]) -> dict:
     """Extrai somente frames completos de um prefixo; não verifica o JSON integral."""
-    text = path.read_text(encoding="utf-8")
+    text = le_texto(path)
     decoder = json.JSONDecoder()
     position = len(text) - len(text.lstrip())
     if position >= len(text) or text[position] != "{":
@@ -362,7 +363,7 @@ def wildtrack_observations(rows: list, view_index: int) -> list[AnnotatedPerson]
 
 def read_wildtrack_frame(path: Path) -> list:
     """As pessoas anotadas de um quadro; `wildtrack_observations` confere cada uma."""
-    return exige_lista(carrega_json(path.read_text(encoding="utf-8"), path), str(path))
+    return exige_lista(carrega_json(le_texto(path), path), str(path))
 
 
 def _write(path: Path, value):
@@ -465,7 +466,7 @@ def _nvidia_frame(truth: dict, frame_id: int, camera_id: str) -> list[AnnotatedP
 
 def _load_nvidia(source: Path, frame_ids: list[int], camera_ids: list[str], inputs: set):
     calibration_path = source / "calibration.json"
-    calibration = carrega_json(calibration_path.read_text(encoding="utf-8"), calibration_path)
+    calibration = carrega_json(le_texto(calibration_path), calibration_path)
     exige_objeto(calibration, str(calibration_path))
     with com_origem(calibration_path):
         cameras = _nvidia_cameras(calibration, camera_ids)
@@ -474,7 +475,7 @@ def _load_nvidia(source: Path, frame_ids: list[int], camera_ids: list[str], inpu
         truth = read_nvidia_prefix(truth_path, frame_ids)
     else:
         truth_path = source / "ground_truth.json"
-        truth = carrega_json(truth_path.read_text(encoding="utf-8"), truth_path)
+        truth = carrega_json(le_texto(truth_path), truth_path)
         exige_objeto(truth, str(truth_path))
     with com_origem(truth_path):
         observations = {

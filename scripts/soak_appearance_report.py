@@ -24,6 +24,8 @@ from custody_watch.json_entrada import (
     exige_numero,
     exige_objeto,
     exige_texto,
+    le_texto,
+    linhas_de_texto,
 )
 
 SUMMARY_FILE = "summary.json"
@@ -74,8 +76,7 @@ def _row(line, origem):
 
 def _rows(directory):
     path = directory / SNAPSHOTS_FILE
-    with path.open(encoding="utf-8") as handle:
-        rows = [_row(line, f"{path}:{n}") for n, line in enumerate(handle, 1) if line.strip()]
+    rows = [_row(line, f"{path}:{n}") for n, line in linhas_de_texto(path) if line.strip()]
     if not rows:
         raise ValueError(f"{path}: nenhuma amostra")
     return rows
@@ -96,7 +97,7 @@ def _collection_bytes(measured, name):
 def _summary(directory):
     """Só os campos que o relatório usa, conferidos; a recusa diz o arquivo e o campo."""
     path = directory / SUMMARY_FILE
-    data = exige_objeto(carrega_json(path.read_text(encoding="utf-8"), path), str(path))
+    data = exige_objeto(carrega_json(le_texto(path), path), str(path))
     with com_origem(path):
         budgets = _objeto(data, "budgets")
         measured = _objeto(data, "collection_bytes")
