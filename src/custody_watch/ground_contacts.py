@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .camera_registry import CameraRecording, CameraRegistry, finite_number
-from .json_entrada import carrega_json, decodifica
+from .json_entrada import carrega_json, com_origem, decodifica
 
 
 def _object(value, label, fields):
@@ -176,16 +176,8 @@ def _camera(value, known):
     )
 
 
-def load_ground_contacts(path: Path | str, registry: CameraRegistry) -> GroundContacts:
-    """Valida hashes e referências sem promover declarações a posições aceitas."""
-    raw = Path(path).read_bytes()
-    data = _object(
-        carrega_json(
-            decodifica(raw, path), path, object_pairs_hook=_pairs, parse_constant=_constant
-        ),
-        "ground_contacts",
-        {"schema_version", "registry_sha256", "cameras"},
-    )
+def _contacts(value, registry: CameraRegistry, sha256: str) -> GroundContacts:
+    data = _object(value, "ground_contacts", {"schema_version", "registry_sha256", "cameras"})
     if type(data["schema_version"]) is not int or data["schema_version"] != 1:
         raise ValueError("ground_contacts.schema_version: esperado inteiro 1")
     digest = _hash(data["registry_sha256"], registry.manifest_sha256, "registry_sha256")
@@ -193,6 +185,14 @@ def load_ground_contacts(path: Path | str, registry: CameraRegistry) -> GroundCo
     cameras = tuple(_camera(value, known) for value in _list(data["cameras"], "cameras"))
     if len({camera.camera_id for camera in cameras}) != len(cameras):
         raise ValueError("camera: entrada duplicada")
-    return GroundContacts(
-        digest, hashlib.sha256(raw).hexdigest(), tuple(sorted(cameras, key=lambda c: c.camera_id))
+    return GroundContacts(digest, sha256, tuple(sorted(cameras, key=lambda c: c.camera_id)))
+
+
+def load_ground_contacts(path: Path | str, registry: CameraRegistry) -> GroundContacts:
+    """Valida hashes e referências sem promover declarações a posições aceitas."""
+    raw = Path(path).read_bytes()
+    data = carrega_json(
+        decodifica(raw, path), path, object_pairs_hook=_pairs, parse_constant=_constant
     )
+    with com_origem(path):
+        return _contacts(data, registry, hashlib.sha256(raw).hexdigest())

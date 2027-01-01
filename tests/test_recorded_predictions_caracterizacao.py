@@ -622,7 +622,14 @@ def test_calibracao_recusada_diz_o_arquivo_uma_vez(tmp_path, correspondences, me
     [
         ({"events": []}, "annotations: campos ausentes ['session']; desconhecidos []"),
         ({"events": {}}, "annotations.events: esperada lista"),
-        ({"events": [{"kind": "x", "t": 0}]}, "'x' is not a valid EventKind"),
+        (
+            {"events": [{"kind": "x", "t": 0}]},
+            "anotação.kind: tipo de evento desconhecido 'x'",
+        ),
+        (
+            {"events": [{"kind": ["bag_unattended"], "t": 0}]},
+            "anotação.kind: tipo de evento desconhecido ['bag_unattended']",
+        ),
         (
             {"events": [{"kind": "bag_unattended", "t": 1e9}]},
             "anotação.t fora do intervalo da mídia",
@@ -636,7 +643,7 @@ def test_calibracao_recusada_diz_o_arquivo_uma_vez(tmp_path, correspondences, me
             "events[0].note: esperado texto",
         ),
     ],
-    ids=["sessao", "eventos", "tipo", "tempo", "bagagem", "leitor-legado"],
+    ids=["sessao", "eventos", "tipo", "tipo-lista", "tempo", "bagagem", "leitor-legado"],
 )
 def test_anotacao_recusada_diz_o_arquivo_uma_vez(tmp_path, document, message):
     def annotations(root, manifest):
@@ -672,6 +679,10 @@ def test_config_recusado_pelo_json_estrito(tmp_path, text, message):
     [
         ("[]", "raiz do JSON deve ser um objeto"),
         ('{"nada": {}}', "seção desconhecida 'nada'"),
+        (
+            '{"pipeline": {"min_bag_height_px": "9"}}',
+            "pipeline.min_bag_height_px: valor deve ser numérico",
+        ),
     ],
 )
 def test_config_delegado_ao_leitor_legado(tmp_path, text, message):

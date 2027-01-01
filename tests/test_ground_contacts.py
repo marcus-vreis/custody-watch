@@ -127,3 +127,30 @@ def test_fonte_video_nao_aceita_proveniencia_sintetica(tmp_path):
 
     with pytest.raises(ValueError, match="synthetic"):
         load_ground_contacts(evidence, registry)
+
+
+@pytest.mark.parametrize(
+    "change,motivo",
+    [
+        (lambda d: d.pop("cameras"), "ground_contacts: campos ausentes ['cameras']"),
+        (lambda d: d.update(schema_version=2), "ground_contacts.schema_version: esperado inteiro"),
+        (lambda d: d.update(registry_sha256="0" * 64), "registry_sha256: hash incompatível"),
+        (lambda d: d["cameras"].append(deepcopy(d["cameras"][0])), "camera: entrada duplicada"),
+        (
+            lambda d: d["cameras"][0]["observations"][0].update(status="visible"),
+            "status: esperado observed, occluded ou unknown",
+        ),
+    ],
+    ids=["campo", "versao", "cadastro", "duplicada", "observacao"],
+)
+def test_recusa_de_conteudo_diz_o_arquivo_uma_vez(contact_input, change, motivo):
+    path, registry = contact_input
+    data = json.loads(path.read_text(encoding="utf-8"))
+    change(data)
+    write_json(path, data)
+
+    with pytest.raises(ValueError) as erro:
+        load_ground_contacts(path, registry)
+
+    assert str(erro.value).startswith(f"{path}: {motivo}")
+    assert str(erro.value).count(str(path)) == 1

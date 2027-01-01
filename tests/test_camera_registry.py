@@ -1,9 +1,11 @@
 import json
 from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+from custody_watch import camera_registry
 from custody_watch.camera_registry import load_camera_registry
 from custody_watch.recorded_predictions import load_recording
 from tests.multicamera_fixture import make_registry
@@ -171,3 +173,84 @@ def test_fixture_versionado_e_portatil_e_carregavel():
         camera.recording.manifest["source"]["kind"] == "synthetic" for camera in registry.cameras
     )
     assert all(b"\r\n" not in path.read_bytes() for path in root.rglob("*.json*"))
+
+
+def _recusa(path, change) -> str:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    change(data)
+    write_json(path, data)
+    with pytest.raises(ValueError) as erro:
+        load_camera_registry(path)
+    return str(erro.value)
+
+
+@pytest.mark.parametrize(
+    "change,motivo",
+    [
+        (lambda m: m.pop("site_id"), "camera_registry: campos ausentes ['site_id']"),
+        (lambda m: m.update(schema_version=2), "camera_registry.schema_version: esperado inteiro"),
+        (lambda m: m.update(site_id=" "), "site_id: esperado texto não vazio"),
+        (lambda m: m.update(floors=[1]), "floor: esperado objeto"),
+        (lambda m: m.update(cameras=[]), "cameras: esperada lista não vazia"),
+        (lambda m: m["cameras"].append(deepcopy(m["cameras"][0])), "camera_id: ID duplicado"),
+        (lambda m: m["cameras"][0].update(floor_id="x"), "camera.floor_id: andar inexistente"),
+        (
+            lambda m: m["cameras"][0]["recording"].update(path="x.json"),
+            "recording: arquivo não encontrado",
+        ),
+        (
+            lambda m: m["cameras"][0]["clock"].update(offset_s=1e300),
+            "clock.offset_s: resolução insuficiente no tempo global",
+        ),
+        (lambda m: m["cameras"][1].update(position_m=[1]), "position_m: esperado par"),
+    ],
+    ids=[
+        "campo",
+        "versao",
+        "site",
+        "andar",
+        "sem-camera",
+        "duplicada",
+        "andar-inexistente",
+        "referencia",
+        "relogio",
+        "depois-da-gravacao",
+    ],
+)
+def test_recusa_de_conteudo_diz_o_cadastro_uma_vez(tmp_path, change, motivo):
+    path = make_registry(tmp_path).resolve()
+
+    recusa = _recusa(path, change)
+
+    assert recusa.startswith(f"{path}: {motivo}")
+    assert recusa.count(str(path)) == 1
+
+
+def test_recusa_da_gravacao_diz_so_o_arquivo_dela(tmp_path):
+    path = make_registry(tmp_path)
+    manifest = (tmp_path / "cam-a" / "manifest.json").resolve()
+    sequence = json.loads(manifest.read_text(encoding="utf-8"))
+    write_json(manifest, sequence | {"sequence_id": ""})
+
+    recusa = _recusa(
+        path,
+        lambda m: m["cameras"][0]["recording"].update(
+            reference(manifest) | {"path": "cam-a/manifest.json"}
+        ),
+    )
+
+    assert recusa == f"{manifest}: sequence_id: esperado texto não vazio"
+
+
+def test_gravacao_trocada_durante_a_leitura_diz_o_cadastro(tmp_path, monkeypatch):
+    path = make_registry(tmp_path).resolve()
+
+    def trocada(manifest):
+        return replace(load_recording(manifest), manifest_sha256="0" * 64)
+
+    monkeypatch.setattr(camera_registry, "load_recording", trocada)
+
+    with pytest.raises(ValueError) as erro:
+        load_camera_registry(path)
+
+    assert str(erro.value) == f"{path}: recording: hash alterado durante a leitura"

@@ -79,6 +79,8 @@ def test_entrada_invalida_sai_como_mensagem(tmp_path, capsys, script):
     assert script.main([*opcoes, f"--output={tmp_path / 'saida.json'}"]) == 1
 
     saida = capsys.readouterr()
-    assert saida.err.startswith("Medição recusada: camera_registry: esperado objeto")
+    assert saida.err.startswith(
+        f"Medição recusada: {cadastro.resolve()}: camera_registry: esperado objeto"
+    )
     assert saida.out == ""
     assert not (tmp_path / "saida.json").exists()

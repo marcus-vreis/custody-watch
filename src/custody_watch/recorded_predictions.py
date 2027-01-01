@@ -261,7 +261,7 @@ def _check_truth(data: Any, sequence: str, clock: dict) -> None:
         event = _object(
             value, "anotação", {"kind", "t"}, {"t_end", "truncated", "bag", "subject", "note"}
         )
-        EventKind(event["kind"])
+        EventKind.de_json(event["kind"], "anotação.kind")
         t = _number(event["t"], "anotação.t")
         end = event.get("t_end")
         if not clock["start_s"] <= t <= clock["end_s"]:
