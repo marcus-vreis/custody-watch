@@ -301,6 +301,8 @@ def _calibrated_plane(path: Path) -> GroundPlane:
     with com_origem(path):
         _check_calibration(data)
     plane = load_calibration(path).plane
+    # `load_calibration` já recusa ponto medido que não projeta em valor finito: com o arquivo
+    # estável, nada abaixo recusa. A guarda cobre o arquivo trocado entre as duas leituras.
     with com_origem(path):
         for sample in data["correspondences"]:
             point = plane.project(*sample["pixel"])

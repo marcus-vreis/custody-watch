@@ -7,8 +7,12 @@ falhar com o mesmo texto, na mesma etapa, antes e depois da refatoração.
 import hashlib
 import json
 
+import numpy as np
 import pytest
 
+from custody_watch import recorded_predictions
+from custody_watch.calibration import Calibration, load_calibration
+from custody_watch.ground_plane import GroundPlane
 from custody_watch.recorded_predictions import RecordedFrame, load_recording
 from custody_watch.reid import SIGNATURE_SIZE
 from custody_watch.tracking import TrackedDetection
@@ -615,6 +619,59 @@ def test_calibracao_recusada_diz_o_arquivo_uma_vez(tmp_path, correspondences, me
 
     assert error.startswith(f"{calibration.resolve()}: {message}")
     assert error.count("calibration.json") == 1
+
+
+def _calibration_geometry(calibration, pixels, world):
+    def geometry(root, manifest):
+        pairs = [{"pixel": p, "world": w} for p, w in zip(pixels, world, strict=True)]
+        write_json(calibration, {"camera": "c", "note": "n", "correspondences": pairs})
+        manifest["geometry"] = {"kind": "calibration", "file": reference(calibration)}
+
+    return geometry
+
+
+SQUARE = [[0, 0], [1, 0], [1, 1], [0, 1]]
+
+
+@pytest.mark.parametrize(
+    "pixels,world",
+    [
+        ([[0, 0], [1, 0], [2, 0], [0, 1]], [[0, 0], [1, 0], [0, 1], [1, 1]]),
+        (SQUARE, [[x * 1e308, y * 1e308] for x, y in SQUARE]),
+        ([[x * 1e308, y * 1e308] for x, y in SQUARE], SQUARE),
+    ],
+    ids=["tres-colineares", "mundo-enorme", "pixel-enorme"],
+)
+def test_projecao_nao_finita_e_recusada_antes_pela_calibracao(tmp_path, pixels, world):
+    """Por que a guarda da projeção em `_calibrated_plane` é inalcançável com o arquivo estável."""
+    calibration = tmp_path / "calibration.json"
+
+    error = str(_manifest_error(tmp_path, _calibration_geometry(calibration, pixels, world)))
+
+    with pytest.raises(ValueError) as direct:
+        load_calibration(calibration)
+    assert error == str(direct.value)
+    assert error.count(str(calibration.resolve())) == 1
+
+
+@pytest.mark.parametrize(
+    "value,message",
+    [
+        (0.0, "ponto (0, 0) projeta no infinito"),
+        (float("nan"), "calibration.projected_x: esperado número finito >= -inf"),
+    ],
+    ids=["infinito", "nan"],
+)
+def test_projecao_de_calibracao_trocada_diz_o_arquivo_uma_vez(
+    tmp_path, monkeypatch, value, message
+):
+    calibration = tmp_path / "calibration.json"
+    swapped = Calibration("c", "n", GroundPlane(np.full((3, 3), value)), 0.0, 0.0)
+    monkeypatch.setattr(recorded_predictions, "load_calibration", lambda _path: swapped)
+
+    error = _manifest_error(tmp_path, _calibration_geometry(calibration, SQUARE, SQUARE))
+
+    assert str(error) == f"{calibration.resolve()}: {message}"
 
 
 @pytest.mark.parametrize(
