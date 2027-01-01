@@ -25,6 +25,7 @@ from .json_entrada import (
     exige_numero,
     exige_objeto,
     exige_texto,
+    le_texto,
 )
 
 DEFAULT_SLACK_BEFORE_S = 1.0
@@ -122,7 +123,7 @@ def _evento_anotado(item: Any, rotulo: str) -> GroundTruthEvent:
 def load_annotations(path: Path | str) -> list[GroundTruthEvent]:
     """Carrega anotação. Exige `session` — daqui a seis meses ninguém lembra de
     que gravação o arquivo veio."""
-    data = carrega_json(Path(path).read_text(encoding="utf-8"), path)
+    data = carrega_json(le_texto(path), path)
     if not isinstance(data, dict):
         raise ValueError(f"{path}: esperado objeto JSON de anotação")
     if not isinstance(data.get("session"), str) or not data["session"]:

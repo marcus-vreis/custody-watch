@@ -722,6 +722,27 @@ def test_prefixo_com_chave_nao_textual_nao_vira_typeerror(tmp_path):
         _prefix(tmp_path, '{[1]: 2, "0": []}', [0])
 
 
+@pytest.mark.parametrize(
+    ("text", "motivo"),
+    [
+        ("[]", "prefixo GT: esperado objeto JSON"),
+        ('{"0": [], "1": [', "prefixo GT incompleto para os frames solicitados"),
+        ('{"0": [] "1": []}', "prefixo GT: JSON inválido"),
+        ('{"0": [], "0": []}', "frame duplicado no prefixo GT"),
+        ('{"0": 3}', "frame GT: esperada lista"),
+    ],
+    ids=["abertura", "incompleto", "invalido", "duplicado", "forma"],
+)
+def test_recusa_do_prefixo_diz_o_arquivo_uma_vez(tmp_path, text, motivo):
+    with pytest.raises(ValueError) as erro:
+        _prefix(tmp_path, text, [0, 1])
+
+    recusa = str(erro.value)
+    caminho = tmp_path / "prefix.part"
+    assert recusa.startswith(f"{caminho}: {motivo}")
+    assert recusa.count(str(caminho)) == 1
+
+
 # --- destino atômico e relatório portátil (#187) -----------------------------------------------
 
 

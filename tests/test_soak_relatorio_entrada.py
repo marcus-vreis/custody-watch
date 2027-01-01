@@ -86,6 +86,18 @@ def test_colecao_vazia_no_fim_tem_bytes_por_entrada_nulo(tmp_path):
     assert colecoes["missing"]["bytes_per_entry"] is None
 
 
+@pytest.mark.parametrize(
+    ("gravado", "lido"), [(True, True), (False, False), (AUSENTE, False)], ids=rotulo
+)
+def test_aparencia_do_run_vai_para_o_caso(tmp_path, gravado, lido):
+    """Resumo anterior a `--appearance` não tem o campo e conta como run sem aparência."""
+    caso = _monta(_grava(tmp_path, troca(RESUMO, ("appearance",), gravado)))["cases"][
+        "com_aparencia_com_arquivo"
+    ]
+
+    assert caso["appearance"] is lido
+
+
 def test_resumo_de_forma_errada_so_sai_como_valueerror(tmp_path):
     assert vazamentos(RESUMO, lambda novo: _monta(_grava(tmp_path, resumo=novo))) == []
 
@@ -106,6 +118,23 @@ def test_amostra_de_forma_errada_so_sai_como_valueerror(tmp_path):
             None,
             "collection_bytes.groups.deep_bytes: esperado inteiro",
         ),
+        (
+            ("collection_bytes", "groups", "bytes_per_entry"),
+            "50.0",
+            "collection_bytes.groups.bytes_per_entry: esperado número finito",
+        ),
+        (
+            ("collection_bytes", "groups", "bytes_per_entry"),
+            float("nan"),
+            "collection_bytes.groups.bytes_per_entry: esperado número finito",
+        ),
+        (
+            ("collection_bytes", "groups", "bytes_per_entry"),
+            AUSENTE,
+            "collection_bytes.groups.bytes_per_entry: campo obrigatório ausente",
+        ),
+        (("appearance",), "sim", "appearance: esperado booleano"),
+        (("appearance",), None, "appearance: esperado booleano"),
         (("last_snapshot", "counts"), [1], "last_snapshot.counts: esperado objeto JSON"),
         (("terminal_archive", "enabled"), 1, "terminal_archive.enabled: esperado booleano"),
     ],

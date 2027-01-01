@@ -303,7 +303,7 @@ def test_valor_nao_finito_e_recusado_em_todo_campo(tmp_path, chave, valor, com_o
         load_config(caminho)
 
     assert "unsafe_override não libera" in str(erro.value)
-    assert len(str(erro.value)) < 200
+    assert len(str(erro.value).removeprefix(f"{caminho}: ")) < 200
 
 
 @pytest.mark.parametrize("campo", ["tau_s", *PESOS])
@@ -327,6 +327,16 @@ def test_campo_desconhecido_e_rejeitado(tmp_path):
 
     with pytest.raises(ValueError, match="campo desconhecido"):
         load_config(caminho)
+
+
+def test_json_malformado_diz_o_arquivo_e_continua_decode_error(tmp_path):
+    caminho = tmp_path / "c.json"
+    caminho.write_text('{"a": ', encoding="utf-8")
+
+    with pytest.raises(json.JSONDecodeError) as erro:
+        load_config(caminho)
+
+    assert str(erro.value) == f"{caminho}: Expecting value: line 1 column 7 (char 6)"
 
 
 def test_arquivo_inexistente_falha_alto(tmp_path):
@@ -445,3 +455,54 @@ def test_erro_de_carry_confirm_nomeia_o_ataque(tmp_path):
         load_config(caminho)
 
     assert SAFE_BOUNDS["custody.carry_confirm_s"].reason in str(erro.value)
+
+
+@pytest.mark.parametrize(
+    ("dados", "tipo", "motivo"),
+    [
+        (
+            {"pipeline": {"min_bag_height_px": "9"}},
+            ValueError,
+            "pipeline.min_bag_height_px: valor deve ser numérico, recebido '9'",
+        ),
+        ({"party": {"proximity_m": {}}}, ValueError, "party.proximity_m: objeto de config precisa"),
+        ({"flags": {"weight_n1": -1}}, ValueError, "flags.weight_n1"),
+        ({"custody": {"carry_confirm_s": 60}}, UnsafeValueError, "custody.carry_confirm_s = 60"),
+        (
+            {"custody": {"carry_confirm_s": {"value": 60, "unsafe_override": "ok"}}},
+            UnsafeValueError,
+            "custody.carry_confirm_s = 60: unsafe_override exige justificativa",
+        ),
+        ([], ValueError, "raiz do JSON deve ser um objeto"),
+        ({"nada": {}}, ValueError, "seção desconhecida 'nada'"),
+        ({"flags": 1}, ValueError, "seção 'flags' deve ser um objeto"),
+        ({"flags": {"nada": 1}}, ValueError, "campo desconhecido flags.'nada'"),
+        (
+            {"pipeline": {"merge_every_frames": 25}},
+            ValueError,
+            "campo retirado 'pipeline.merge_every_frames'",
+        ),
+    ],
+    ids=[
+        "tipo",
+        "objeto-sem-valor",
+        "dominio",
+        "faixa",
+        "justificativa",
+        "raiz",
+        "secao",
+        "forma-da-secao",
+        "campo",
+        "campo-retirado",
+    ],
+)
+def test_recusa_diz_o_arquivo_uma_vez_e_preserva_o_tipo(tmp_path, dados, tipo, motivo):
+    caminho = tmp_path / "c.json"
+    caminho.write_text(json.dumps(dados), encoding="utf-8")
+
+    with pytest.raises(ValueError) as erro:
+        load_config(caminho)
+
+    assert type(erro.value) is tipo
+    assert str(erro.value).startswith(f"{caminho}: {motivo}")
+    assert str(erro.value).count(str(caminho)) == 1

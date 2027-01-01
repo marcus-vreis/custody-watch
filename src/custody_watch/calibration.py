@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .ground_plane import GroundPlane
-from .json_entrada import carrega_json
+from .json_entrada import carrega_json, com_origem, le_texto
 from .types import Point
 
 MAX_RESIDUAL_M = 0.25
@@ -172,7 +172,7 @@ def load_calibration(path: Path | str) -> Calibration:
             f"com 'camera', 'note' e ao menos 4 correspondências medidas no chão"
         )
 
-    data = carrega_json(path.read_text(encoding="utf-8"), path)
+    data = carrega_json(le_texto(path), path)
     if not isinstance(data, dict):
         raise ValueError(f"{path}: esperado objeto JSON de calibração")
 
@@ -189,8 +189,9 @@ def load_calibration(path: Path | str) -> Calibration:
 
     pixels, mundo = _parse_correspondences(path, data.get("correspondences", []))
 
-    plane = GroundPlane.from_correspondences(pixels, [(p.x, p.y) for p in mundo])
-    erros = reprojection_errors(plane, pixels, mundo)
+    with com_origem(path):
+        plane = GroundPlane.from_correspondences(pixels, [(p.x, p.y) for p in mundo])
+        erros = reprojection_errors(plane, pixels, mundo)
     if not all(math.isfinite(error) for error in erros):
         raise ValueError(f"{path}: resíduo de reprojeção deve ser finito")
     media = sum(erros) / len(erros)

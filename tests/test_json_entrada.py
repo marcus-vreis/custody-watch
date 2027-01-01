@@ -39,6 +39,45 @@ def test_sem_origem_a_mensagem_sai_sem_prefixo(texto, mensagem):
     assert str(erro.value).startswith(mensagem)
 
 
+def _recusa_do_gancho(_pares):
+    raise ValueError("chave duplicada")
+
+
+@pytest.mark.parametrize(
+    ("texto", "opcoes"),
+    [('{"a": ' + "1" * 5000 + "}", {}), ("{}", {"object_pairs_hook": _recusa_do_gancho})],
+    ids=["inteiro-longo", "gancho"],
+)
+def test_recusa_de_quem_monta_o_valor_diz_a_origem(texto, opcoes):
+    """Inteiro acima do limite de dígitos do Python e gancho do chamador saem como `ValueError`."""
+    with pytest.raises(ValueError) as original:
+        json.loads(texto, **opcoes)
+
+    with pytest.raises(ValueError) as erro:
+        carrega_json(texto, "dados.json", **opcoes)
+    assert type(erro.value) is type(original.value) is ValueError
+    assert str(erro.value) == f"dados.json: {original.value}"
+
+    with pytest.raises(ValueError) as sem_origem:
+        carrega_json(texto, None, **opcoes)
+    assert str(sem_origem.value) == str(original.value)
+
+
+@pytest.mark.parametrize(
+    "carrega",
+    [load_camera_registry, lambda caminho: load_ground_contacts(caminho, None), load_recording],
+    ids=["cadastro", "contatos", "manifesto"],
+)
+def test_chave_duplicada_diz_o_arquivo(tmp_path, carrega):
+    caminho = tmp_path.resolve() / "repetido.json"
+    caminho.write_text('{"a": 1, "a": 2}', encoding="utf-8")
+
+    with pytest.raises(ValueError) as erro:
+        carrega(caminho)
+
+    assert str(erro.value) == f"{caminho}: JSON: chave duplicada 'a'"
+
+
 @pytest.mark.parametrize(
     "carrega",
     [

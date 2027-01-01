@@ -15,11 +15,12 @@ são valor nenhum, e um limiar NaN desliga a regra sem erro.
 
 from __future__ import annotations
 
-import json
 import math
 from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Any
+
+from .json_entrada import carrega_json, le_texto
 
 MIN_JUSTIFICATION_CHARS = 15
 
@@ -477,17 +478,41 @@ def _resolve(key: str, raw: Any) -> float | int:
     return value
 
 
-def _unknown_field_error(
-    path: Path, section_name: str, field_name: str, known: set[str]
-) -> ValueError:
+def _unknown_field_error(section_name: str, field_name: str, known: set[str]) -> ValueError:
     """Campo retirado diz o que pôr no lugar; o resto lista os esperados."""
     key = f"{section_name}.{field_name}"
     retired = RETIRED_FIELDS.get(key)
     if retired is not None:
-        return ValueError(f"{path}: campo retirado {key!r}: {retired}")
+        return ValueError(f"campo retirado {key!r}: {retired}")
     return ValueError(
-        f"{path}: campo desconhecido {section_name}.{field_name!r}; esperados {sorted(known)}"
+        f"campo desconhecido {section_name}.{field_name!r}; esperados {sorted(known)}"
     )
+
+
+def _config(data: Any) -> Config:
+    """Mescla o conteúdo com os defaults; a recusa sai sem o arquivo, que `load_config` põe."""
+    if not isinstance(data, dict):
+        raise ValueError("raiz do JSON deve ser um objeto")
+
+    config = Config()
+    for section_name, section_data in data.items():
+        if section_name not in _SECTIONS:
+            raise ValueError(f"seção desconhecida {section_name!r}; esperadas {sorted(_SECTIONS)}")
+        if not isinstance(section_data, dict):
+            raise ValueError(f"seção {section_name!r} deve ser um objeto")
+
+        current = getattr(config, section_name)
+        known = {field.name for field in fields(current)}
+        updates: dict[str, float | int] = {}
+
+        for field_name, raw in section_data.items():
+            if field_name not in known:
+                raise _unknown_field_error(section_name, field_name, known)
+            updates[field_name] = _resolve(f"{section_name}.{field_name}", raw)
+
+        config = replace(config, **{section_name: replace(current, **updates)})
+
+    return config
 
 
 def load_config(path: Path | str) -> Config:
@@ -497,32 +522,9 @@ def load_config(path: Path | str) -> Config:
     config ignorada, que vira comportamento surpresa em produção.
     """
     path = Path(path)
+    data = carrega_json(le_texto(path), path)
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except RecursionError:
-        raise ValueError(f"{path}: JSON aninhado demais") from None
-
-    if not isinstance(data, dict):
-        raise ValueError(f"{path}: raiz do JSON deve ser um objeto")
-
-    config = Config()
-    for section_name, section_data in data.items():
-        if section_name not in _SECTIONS:
-            raise ValueError(
-                f"{path}: seção desconhecida {section_name!r}; esperadas {sorted(_SECTIONS)}"
-            )
-        if not isinstance(section_data, dict):
-            raise ValueError(f"{path}: seção {section_name!r} deve ser um objeto")
-
-        current = getattr(config, section_name)
-        known = {field.name for field in fields(current)}
-        updates: dict[str, float | int] = {}
-
-        for field_name, raw in section_data.items():
-            if field_name not in known:
-                raise _unknown_field_error(path, section_name, field_name, known)
-            updates[field_name] = _resolve(f"{section_name}.{field_name}", raw)
-
-        config = replace(config, **{section_name: replace(current, **updates)})
-
-    return config
+        return _config(data)
+    except ValueError as erro:
+        # `com_origem` trocaria `UnsafeValueError` por `ValueError`.
+        raise type(erro)(f"{path}: {erro}") from erro

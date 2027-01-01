@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 
-from .json_entrada import carrega_json
+from .json_entrada import carrega_json, com_origem, decodifica
 from .recorded_predictions import RecordedSequence, file_digest, load_recording
 from .types import Point
 
@@ -182,7 +182,8 @@ def _clock(value) -> ReplayClock:
     return ReplayClock(offset, uncertainty, _text(data["method"], "clock.method"))
 
 
-def _recording(base: Path, value) -> RecordedSequence:
+def _recording_reference(base: Path, value) -> tuple[Path, str]:
+    """Caminho e hash da gravação, com presença, tamanho e hash já conferidos."""
     ref = _object(value, "recording", {"path", "size_bytes", "sha256"})
     relative = _text(ref["path"], "recording.path")
     if Path(relative).is_absolute() or PureWindowsPath(relative).drive or relative.startswith("\\"):
@@ -200,75 +201,79 @@ def _recording(base: Path, value) -> RecordedSequence:
         raise ValueError("recording: tamanho diverge do cadastro")
     if file_digest(path) != digest:
         raise ValueError("recording: hash diverge do cadastro")
-    recording = load_recording(path)
-    if recording.manifest_sha256 != digest:
-        raise ValueError("recording: hash alterado durante a leitura")
-    return recording
+    return path, digest
 
 
-def _camera(base: Path, value, floors: dict[str, Floor]) -> CameraRecording:
-    data = _object(
-        value,
-        "camera",
-        {
-            "camera_id",
-            "floor_id",
-            "segment_id",
-            "position_m",
-            "coverage_m",
-            "projection_frame_id",
-            "clock",
-            "recording",
-        },
-    )
-    camera_id = _identifier(data["camera_id"], "camera_id")
-    floor_id = _identifier(data["floor_id"], "floor_id")
-    if floor_id not in floors:
-        raise ValueError("camera.floor_id: andar inexistente")
-    projection = data["projection_frame_id"]
-    if projection is not None and projection != floors[floor_id].coordinate_frame.frame_id:
-        raise ValueError("projection_frame_id: esperado referencial do andar ou null")
-    clock = _clock(data["clock"])
-    recording = _recording(base, data["recording"])
-    # Recusar overflow e perda da ordem temporal antes de publicar qualquer frame.
-    for key in ("start_s", "end_s"):
-        clock.interval(recording.manifest["clock"][key])
-    previous = -math.inf
-    for frame in recording.frames:
-        current = clock.global_time(frame.t)
-        if current <= previous:
-            raise ValueError("clock.offset_s: resolução insuficiente no tempo global")
-        previous = current
-    return CameraRecording(
-        camera_id,
-        floor_id,
-        _identifier(data["segment_id"], "segment_id"),
-        None if data["position_m"] is None else _point(data["position_m"], "position_m"),
-        _coverage(data["coverage_m"]),
-        projection,
-        clock,
-        recording,
-        (base / data["recording"]["path"]).resolve(),
-    )
+def _camera(path: Path, value, floors: dict[str, Floor]) -> CameraRecording:
+    with com_origem(path):
+        data = _object(
+            value,
+            "camera",
+            {
+                "camera_id",
+                "floor_id",
+                "segment_id",
+                "position_m",
+                "coverage_m",
+                "projection_frame_id",
+                "clock",
+                "recording",
+            },
+        )
+        camera_id = _identifier(data["camera_id"], "camera_id")
+        floor_id = _identifier(data["floor_id"], "floor_id")
+        if floor_id not in floors:
+            raise ValueError("camera.floor_id: andar inexistente")
+        projection = data["projection_frame_id"]
+        if projection is not None and projection != floors[floor_id].coordinate_frame.frame_id:
+            raise ValueError("projection_frame_id: esperado referencial do andar ou null")
+        clock = _clock(data["clock"])
+        recording_path, digest = _recording_reference(path.parent, data["recording"])
+    # A gravação é lida fora daqui: a recusa dela já abre com o arquivo dela.
+    recording = load_recording(recording_path)
+    with com_origem(path):
+        if recording.manifest_sha256 != digest:
+            raise ValueError("recording: hash alterado durante a leitura")
+        # Recusar overflow e perda da ordem temporal antes de publicar qualquer frame.
+        for key in ("start_s", "end_s"):
+            clock.interval(recording.manifest["clock"][key])
+        previous = -math.inf
+        for frame in recording.frames:
+            current = clock.global_time(frame.t)
+            if current <= previous:
+                raise ValueError("clock.offset_s: resolução insuficiente no tempo global")
+            previous = current
+        return CameraRecording(
+            camera_id,
+            floor_id,
+            _identifier(data["segment_id"], "segment_id"),
+            None if data["position_m"] is None else _point(data["position_m"], "position_m"),
+            _coverage(data["coverage_m"]),
+            projection,
+            clock,
+            recording,
+            recording_path,
+        )
 
 
 def load_camera_registry(path: Path | str) -> CameraRegistry:
     """Valida cadastro e todas as sequências antes de oferecer o replay."""
     path = Path(path).resolve()
     raw = path.read_bytes()
-    data = _object(
-        carrega_json(raw.decode("utf-8"), path, object_pairs_hook=_pairs, parse_constant=_constant),
-        "camera_registry",
-        {"schema_version", "site_id", "floors", "cameras"},
+    data = carrega_json(
+        decodifica(raw, path), path, object_pairs_hook=_pairs, parse_constant=_constant
     )
-    if type(data["schema_version"]) is not int or data["schema_version"] != 1:
-        raise ValueError("camera_registry.schema_version: esperado inteiro 1")
-    floors = tuple(_floor(item) for item in _list(data["floors"], "floors"))
-    _unique([floor.floor_id for floor in floors], "floor_id")
-    _unique([floor.coordinate_frame.frame_id for floor in floors], "frame_id")
+    with com_origem(path):
+        _object(data, "camera_registry", {"schema_version", "site_id", "floors", "cameras"})
+        if type(data["schema_version"]) is not int or data["schema_version"] != 1:
+            raise ValueError("camera_registry.schema_version: esperado inteiro 1")
+        floors = tuple(_floor(item) for item in _list(data["floors"], "floors"))
+        _unique([floor.floor_id for floor in floors], "floor_id")
+        _unique([floor.coordinate_frame.frame_id for floor in floors], "frame_id")
+        declared = _list(data["cameras"], "cameras")
     by_id = {floor.floor_id: floor for floor in floors}
-    cameras = tuple(_camera(path.parent, item, by_id) for item in _list(data["cameras"], "cameras"))
-    _unique([camera.camera_id for camera in cameras], "camera_id")
-    return CameraRegistry(
-        _identifier(data["site_id"], "site_id"), floors, cameras, hashlib.sha256(raw).hexdigest()
-    )
+    cameras = tuple(_camera(path, item, by_id) for item in declared)
+    with com_origem(path):
+        _unique([camera.camera_id for camera in cameras], "camera_id")
+        site_id = _identifier(data["site_id"], "site_id")
+    return CameraRegistry(site_id, floors, cameras, hashlib.sha256(raw).hexdigest())

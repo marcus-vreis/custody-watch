@@ -41,7 +41,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from .journal_reader import validate_record
-from .json_entrada import carrega_json
+from .json_entrada import carrega_json, decodifica
 
 SECRET_ENV = "CUSTODY_WATCH_WEBHOOK_SECRET"
 MIN_SECRET_BYTES = 32
@@ -263,14 +263,15 @@ def resolve_cursor_path(path: Path | str) -> Path:
 
 
 def load_cursor(path: Path | str, session_id: str) -> JournalCursor:
+    """A recusa diz o motivo sem repetir valor do arquivo, que pode ser outro por engano."""
     path = Path(path)
     if not path.exists():
         return JournalCursor(session_id)
     try:
         raw = path.read_bytes()
         if len(raw) > MAX_CURSOR_BYTES:
-            raise ValueError("cursor grande demais")
-        data = carrega_json(raw.decode("utf-8"), path)
+            raise ValueError(f"maior que {MAX_CURSOR_BYTES} bytes")
+        data = carrega_json(decodifica(raw, None), None)
         if not isinstance(data, dict) or data.keys() != {
             "version",
             "session_id",
@@ -278,18 +279,21 @@ def load_cursor(path: Path | str, session_id: str) -> JournalCursor:
             "offset",
             "next_sequence",
         }:
-            raise ValueError("campos do cursor")
+            raise ValueError("campos diferentes dos esperados")
         version = data["version"]
-        if type(version) is not int or version != 1 or data["session_id"] != session_id:
-            raise ValueError("cursor de outra versão ou sessão")
-        numbers = [data["part"], data["offset"], data["next_sequence"]]
-        if any(type(n) is not int or n < 0 for n in numbers) or data["part"] > 999999:
-            raise ValueError("posição do cursor")
-        if data["offset"] > _MAX_OFFSET:
-            raise ValueError("offset do cursor")
+        if type(version) is not int or version != 1:
+            raise ValueError("versão não suportada")
+        if data["session_id"] != session_id:
+            raise ValueError("é de outra sessão")
+        limits = {"part": 999999, "offset": _MAX_OFFSET, "next_sequence": math.inf}
+        for name, limit in limits.items():
+            if type(data[name]) is not int or not 0 <= data[name] <= limit:
+                raise ValueError(f"{name} inválido")
     except (OSError, ValueError) as error:
-        raise WebhookConfigError(f"cursor recusado: {type(error).__name__}") from None
-    return JournalCursor(session_id, *numbers)
+        # O texto do OSError repete o caminho; `strerror` traz só o motivo.
+        reason = error.strerror if isinstance(error, OSError) else error
+        raise WebhookConfigError(f"cursor recusado: {path}: {reason}") from None
+    return JournalCursor(session_id, *(data[name] for name in limits))
 
 
 def save_cursor(path: Path | str, cursor: JournalCursor) -> None:

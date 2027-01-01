@@ -1,5 +1,6 @@
 """JSON aninhado demais é entrada inválida: `ValueError` com a causa, nunca `RecursionError`."""
 
+import json
 import sqlite3
 
 import pytest
@@ -71,6 +72,21 @@ def test_prefixo_nvidia_recusa_json_aninhado_demais(tmp_path):
 
     with pytest.raises(ValueError, match="JSON aninhado demais"):
         read_nvidia_prefix(caminho, [0, 1])
+
+
+def test_prefixo_nvidia_aninhado_demais_diz_o_arquivo_uma_vez(tmp_path, monkeypatch):
+    """Provocado: a profundidade que estoura a recursão do `json` varia com a plataforma."""
+
+    def estoura(*_args):
+        raise RecursionError
+
+    caminho = _arquivo(tmp_path, '{"0": []}', "ground_truth.prefix.json.part")
+    monkeypatch.setattr(json.JSONDecoder, "raw_decode", estoura)
+
+    with pytest.raises(ValueError) as erro:
+        read_nvidia_prefix(caminho, [0])
+
+    assert str(erro.value) == f"{caminho}: JSON aninhado demais"
 
 
 @pytest.mark.parametrize(

@@ -20,7 +20,7 @@ from .calibration import load_calibration
 from .config import Config, load_config
 from .events import EventKind
 from .ground_plane import GroundPlane
-from .json_entrada import carrega_json
+from .json_entrada import carrega_json, com_origem, le_texto, linhas_de_texto
 from .reid import Appearance
 from .tracking import TrackedDetection
 from .types import BAG_CLASSES, PERSON_CLASS
@@ -226,7 +226,7 @@ def _frame(
     line: str, clock: dict, classes: list[str], previous: RecordedFrame | None
 ) -> RecordedFrame:
     row = _object(
-        _json(line, None),  # `_frames` já põe a linha na frente
+        _json(line, None),  # `_frames` já põe o arquivo e a linha na frente
         "quadro",
         {
             "schema_version",
@@ -243,19 +243,16 @@ def _frame(
 
 def _frames(path: Path, clock: dict, classes: list[str]) -> tuple[RecordedFrame, ...]:
     result: list[RecordedFrame] = []
-    with path.open(encoding="utf-8") as handle:
-        for line_number, line in enumerate(handle, 1):
-            try:
-                result.append(_frame(line, clock, classes, result[-1] if result else None))
-            except (ValueError, TypeError) as error:
-                raise ValueError(f"predictions linha {line_number}: {error}") from error
+    for line_number, line in linhas_de_texto(path):
+        try:
+            result.append(_frame(line, clock, classes, result[-1] if result else None))
+        except (ValueError, TypeError) as error:
+            raise ValueError(f"{path}: predictions linha {line_number}: {error}") from error
     return tuple(result)
 
 
-def _truth(path: Path, sequence: str, clock: dict) -> tuple[GroundTruthEvent, ...]:
-    data = _object(
-        _json(path.read_text(encoding="utf-8"), path), "annotations", {"session", "events"}
-    )
+def _check_truth(data: Any, sequence: str, clock: dict) -> None:
+    _object(data, "annotations", {"session", "events"})
     if data["session"] != sequence:
         raise ValueError("annotations.session diverge de sequence_id")
     if not isinstance(data["events"], list):
@@ -264,7 +261,7 @@ def _truth(path: Path, sequence: str, clock: dict) -> tuple[GroundTruthEvent, ..
         event = _object(
             value, "anotação", {"kind", "t"}, {"t_end", "truncated", "bag", "subject", "note"}
         )
-        EventKind(event["kind"])
+        EventKind.de_json(event["kind"], "anotação.kind")
         t = _number(event["t"], "anotação.t")
         end = event.get("t_end")
         if not clock["start_s"] <= t <= clock["end_s"]:
@@ -276,15 +273,17 @@ def _truth(path: Path, sequence: str, clock: dict) -> tuple[GroundTruthEvent, ..
         for name in ("bag", "subject"):
             if event.get(name) is not None:
                 _integer(event[name], f"anotação.{name}")
+
+
+def _truth(path: Path, sequence: str, clock: dict) -> tuple[GroundTruthEvent, ...]:
+    data = _json(le_texto(path), path)
+    with com_origem(path):
+        _check_truth(data, sequence, clock)
     return tuple(load_annotations(path))
 
 
-def _calibrated_plane(path: Path) -> GroundPlane:
-    data = _object(
-        _json(path.read_text(encoding="utf-8"), path),
-        "calibration",
-        {"camera", "note", "correspondences"},
-    )
+def _check_calibration(data: Any) -> None:
+    _object(data, "calibration", {"camera", "note", "correspondences"})
     if not isinstance(data["correspondences"], list):
         raise ValueError("calibration.correspondences: esperada lista")
     for sample in data["correspondences"]:
@@ -295,11 +294,20 @@ def _calibrated_plane(path: Path) -> GroundPlane:
                 raise ValueError(f"calibration.{name}: esperado par de coordenadas")
             for value in coordinates:
                 _number(value, f"calibration.{name}", minimum=-math.inf)
+
+
+def _calibrated_plane(path: Path) -> GroundPlane:
+    data = _json(le_texto(path), path)
+    with com_origem(path):
+        _check_calibration(data)
     plane = load_calibration(path).plane
-    for sample in data["correspondences"]:
-        point = plane.project(*sample["pixel"])
-        _number(point.x, "calibration.projected_x", minimum=-math.inf)
-        _number(point.y, "calibration.projected_y", minimum=-math.inf)
+    # `load_calibration` já recusa ponto medido que não projeta em valor finito: com o arquivo
+    # estável, nada abaixo recusa. A guarda cobre o arquivo trocado entre as duas leituras.
+    with com_origem(path):
+        for sample in data["correspondences"]:
+            point = plane.project(*sample["pixel"])
+            _number(point.x, "calibration.projected_x", minimum=-math.inf)
+            _number(point.y, "calibration.projected_y", minimum=-math.inf)
     return plane
 
 
@@ -409,7 +417,8 @@ def _evaluation(value: Any) -> None:
         _number(evaluation[name], f"evaluation.{name}")
 
 
-def _geometry(base: Path, geometry: Any) -> GroundPlane:
+def _geometry(base: Path, geometry: Any) -> GroundPlane | Path:
+    """O plano declarado no manifesto ou o arquivo de calibração, ainda por ler."""
     if not isinstance(geometry, dict):
         raise ValueError("geometry: esperado objeto")
     if geometry.get("kind") == "uniform_scale":
@@ -418,14 +427,23 @@ def _geometry(base: Path, geometry: Any) -> GroundPlane:
         return GroundPlane.uniform(_number(geometry["metres_per_pixel"], "escala", positive=True))
     if geometry.get("kind") == "calibration":
         _object(geometry, "geometry", {"kind", "file"})
-        return _calibrated_plane(_reference(base, geometry["file"], "calibration"))
+        return _reference(base, geometry["file"], "calibration")
     raise ValueError("geometry.kind: esperado uniform_scale ou calibration")
 
 
-def load_recording(path: Path | str) -> RecordedSequence:
-    path = Path(path).resolve()
-    data = _object(
-        _json(path.read_text(encoding="utf-8"), path),
+@dataclass(frozen=True)
+class _References:
+    source: Path | None
+    predictions: Path
+    annotations: Path
+    config: Path
+    geometry: GroundPlane | Path
+
+
+def _manifest_references(base: Path, data: Any) -> _References:
+    """Valida o manifesto inteiro; dos arquivos referenciados, só presença, tamanho e hash."""
+    _object(
+        data,
         "manifest",
         {
             "schema_version",
@@ -447,22 +465,34 @@ def load_recording(path: Path | str) -> RecordedSequence:
     if data["mode"] not in ("predictions", "oracle"):
         raise ValueError("mode: esperado predictions ou oracle")
     source = _source(data["source"])
-    source_path = _reference(path.parent, source["file"], "source.file", offline=True)
-    cache = _reference(path.parent, data["predictions"], "predictions", extra={"provenance"})
-    annotation_path = _reference(path.parent, data["annotations"], "annotations")
-    config_path = _reference(path.parent, data["config"], "config")
+    source_path = _reference(base, source["file"], "source.file", offline=True)
+    cache = _reference(base, data["predictions"], "predictions", extra={"provenance"})
+    annotation_path = _reference(base, data["annotations"], "annotations")
+    config_path = _reference(base, data["config"], "config")
     if data["predictions"]["provenance"] != _expected_provenance(data["mode"], source["kind"]):
         raise ValueError("predictions.provenance incompatível: ground_truth exige mode oracle")
-    classes = _classes(data["classes"])
-    clock = _clock(data["clock"])
+    _classes(data["classes"])
+    _clock(data["clock"])
     _producer(data["producer"])
     _evaluation(data["evaluation"])
-    plane = _geometry(path.parent, data["geometry"])
+    geometry = _geometry(base, data["geometry"])
+    return _References(source_path, cache, annotation_path, config_path, geometry)
+
+
+def load_recording(path: Path | str) -> RecordedSequence:
+    path = Path(path).resolve()
+    data = _json(le_texto(path), path)
+    # Cada arquivo referenciado é lido fora daqui: a recusa dele abre com o nome dele.
+    with com_origem(path):
+        files = _manifest_references(path.parent, data)
+    plane = files.geometry
+    if isinstance(plane, Path):
+        plane = _calibrated_plane(plane)
     # Os leitores legados são chamados só após rejeitar NaN e chaves duplicadas.
-    _json(config_path.read_text(encoding="utf-8"), config_path)
-    config = load_config(config_path)
-    truth = _truth(annotation_path, data["sequence_id"], clock)
-    frames = _frames(cache, clock, classes)
+    _json(le_texto(files.config), files.config)
+    config = load_config(files.config)
+    truth = _truth(files.annotations, data["sequence_id"], data["clock"])
+    frames = _frames(files.predictions, data["clock"], data["classes"])
     return RecordedSequence(
-        data, file_digest(path), source_path is not None, frames, truth, config, plane
+        data, file_digest(path), files.source is not None, frames, truth, config, plane
     )

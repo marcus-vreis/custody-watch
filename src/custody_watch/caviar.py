@@ -26,6 +26,7 @@ grita furto onde não há furto, isso basta; para um `P_miss` publicável, não.
 
 from __future__ import annotations
 
+import math
 import tarfile
 import xml.etree.ElementTree as ET
 from collections.abc import Iterator
@@ -37,6 +38,7 @@ import numpy as np
 
 from .config import Config
 from .ground_plane import GroundPlane
+from .json_entrada import com_origem, exige_campo
 from .reid import describe
 from .tracking import TrackedDetection
 
@@ -74,28 +76,58 @@ class AnnotatedBox:
         )
 
 
+def _inteiro(elemento: ET.Element, atributo: str, base: str) -> int:
+    texto = exige_campo(elemento.attrib, atributo, base)
+    try:
+        return int(texto)
+    except ValueError:
+        raise ValueError(f"{base}{atributo}: esperado inteiro, recebido {texto!r:.40}") from None
+
+
+def _medida(elemento: ET.Element, atributo: str, base: str) -> float:
+    texto = exige_campo(elemento.attrib, atributo, base)
+    try:
+        valor = float(texto)
+    except ValueError:
+        valor = math.nan
+    if not math.isfinite(valor):
+        raise ValueError(f"{base}{atributo}: esperado número finito, recebido {texto!r:.40}")
+    return valor
+
+
+def _caixa(obj: ET.Element, base: str) -> AnnotatedBox | None:
+    """Objeto sem `box` não está no quadro: não é erro."""
+    box = obj.find(".//box")
+    if box is None:
+        return None
+    role = obj.find(".//role")
+    return AnnotatedBox(
+        track_id=_inteiro(obj, "id", base),
+        is_bag=role is not None and role.text == BAG_ROLE,
+        xc=_medida(box, "xc", f"{base}box."),
+        yc=_medida(box, "yc", f"{base}box."),
+        w=_medida(box, "w", f"{base}box."),
+        h=_medida(box, "h", f"{base}box."),
+    )
+
+
 def _parse_frames(xml_path: Path) -> list[tuple[int, list[AnnotatedBox]]]:
-    root = ET.parse(xml_path).getroot()
+    try:
+        root = ET.parse(xml_path).getroot()
+    except (ET.ParseError, LookupError, ValueError) as error:
+        # LookupError e ValueError: encoding declarado desconhecido ou multibyte.
+        raise ValueError(f"{xml_path}: XML malformado: {error}") from None
     frames: list[tuple[int, list[AnnotatedBox]]] = []
 
-    for frame in root.findall(".//frame"):
-        boxes: list[AnnotatedBox] = []
-        for obj in frame.findall(".//object"):
-            box = obj.find(".//box")
-            if box is None:
-                continue
-            role = obj.find(".//role")
-            boxes.append(
-                AnnotatedBox(
-                    track_id=int(obj.get("id")),
-                    is_bag=role is not None and role.text == BAG_ROLE,
-                    xc=float(box.get("xc")),
-                    yc=float(box.get("yc")),
-                    w=float(box.get("w")),
-                    h=float(box.get("h")),
-                )
+    with com_origem(xml_path):
+        for i, frame in enumerate(root.findall(".//frame")):
+            base = f"frame[{i}]."
+            caixas = (
+                _caixa(obj, f"{base}object[{j}].")
+                for j, obj in enumerate(frame.findall(".//object"))
             )
-        frames.append((int(frame.get("number")), boxes))
+            boxes = [caixa for caixa in caixas if caixa is not None]
+            frames.append((_inteiro(frame, "number", base), boxes))
 
     return frames
 

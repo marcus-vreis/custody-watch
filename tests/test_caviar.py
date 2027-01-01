@@ -37,6 +37,71 @@ def clipe(tmp_path):
     return tmp_path
 
 
+@pytest.mark.parametrize(
+    "conteudo",
+    [
+        XML_MINIMO.replace("walker", "saída é").encode("latin-1"),
+        b'<?xml version="1.0" encoding="utf-16"?><dataset/>',
+        b'<?xml version="1.0" encoding="nao-existe"?><dataset/>',
+        b'<?xml version="1.0" encoding="shift_jis"?><dataset/>',
+        b"",
+    ],
+    ids=["latin1", "declara-utf16", "declara-desconhecida", "declara-multibyte", "vazio"],
+)
+def test_xml_ilegivel_e_recusado_com_o_arquivo(clipe, conteudo):
+    """`ParseError` e `LookupError` não são `ValueError`, e nenhum deles diz o arquivo."""
+    caminho = clipe / "LeftBag" / "lb1gt.xml"
+    caminho.write_bytes(conteudo)
+
+    for carrega in (
+        lambda: list(load_clip(clipe, "LeftBag")),
+        lambda: estimate_metres_per_pixel(clipe),
+    ):
+        with pytest.raises(ValueError) as erro:
+            carrega()
+        assert str(erro.value).startswith(f"{caminho}: XML malformado: ")
+
+
+@pytest.mark.parametrize(
+    ("de", "para", "motivo"),
+    [
+        ('<object id="4">', "<object>", ".object[1].id: campo obrigatório ausente"),
+        ('id="4"', 'id="4.5"', ".object[1].id: esperado inteiro, recebido '4.5'"),
+        ('number="25"', "", ".number: campo obrigatório ausente"),
+        ('number="25"', 'number=""', ".number: esperado inteiro, recebido ''"),
+        ('xc="200" ', "", ".object[1].box.xc: campo obrigatório ausente"),
+        ('h="14"', 'h="alto"', ".object[1].box.h: esperado número finito, recebido 'alto'"),
+        (
+            'yc="60"',
+            'yc="nan"',
+            ".object[1].box.yc: esperado número finito, recebido 'nan'",
+        ),
+        ('w="18"', 'w="inf"', ".object[1].box.w: esperado número finito, recebido 'inf'"),
+    ],
+    ids=["sem-id", "id", "sem-number", "number", "sem-xc", "h", "yc-nan", "w-inf"],
+)
+def test_anotacao_sem_campo_ou_nao_numerica_diz_o_arquivo(clipe, de, para, motivo):
+    caminho = clipe / "LeftBag" / "lb1gt.xml"
+    assert XML_MINIMO.count(de) == 1
+    caminho.write_text(XML_MINIMO.replace(de, para), encoding="utf-8")
+
+    for carrega in (
+        lambda: list(load_clip(clipe, "LeftBag")),
+        lambda: estimate_metres_per_pixel(clipe),
+    ):
+        with pytest.raises(ValueError) as erro:
+            carrega()
+        assert str(erro.value) == f"{caminho}: frame[1]{motivo}"
+
+
+def test_objeto_sem_caixa_continua_ignorado(clipe):
+    caminho = clipe / "LeftBag" / "lb1gt.xml"
+    sem_caixa = XML_MINIMO.replace('<box h="14" w="18" xc="200" yc="60"/>', "")
+    caminho.write_text(sem_caixa, encoding="utf-8")
+
+    assert [len(caixas) for _, caixas in load_clip(clipe, "LeftBag")] == [1, 1]
+
+
 def test_papel_leaving_object_vira_bagagem(clipe):
     frames = dict(load_clip(clipe, "LeftBag"))
     classes = {d.track_id: d.cls for d in frames[1.0]}
